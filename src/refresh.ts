@@ -1,7 +1,14 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
-import { createGithubReader } from "./index.ts";
+import { createGithubReader, describeGithubFailure, reviewsUnread } from "./index.ts";
+
+/** The sentence for a failure that left the review requests intact: which other searches failed, and why. */
+function otherSearches(result: { failed?: string[]; detail?: string }): string {
+  const names = (result.failed ?? []).map(kind => kind === "mine" ? "your pull requests" : "your assigned issues");
+  const what = names.length ? names.join(" and ") : "Other GitHub searches";
+  return `Review requests were read in full. ${what[0].toUpperCase()}${what.slice(1)} could not be read. ${describeGithubFailure((result.detail ?? "").split("\n"))}`;
+}
 
 export async function refreshGithub(args = process.argv.slice(2)) {
   const { values } = parseArgs({
@@ -14,8 +21,10 @@ export async function refreshGithub(args = process.argv.slice(2)) {
   const result = await reader.refresh(values.owner ?? process.env.DODD_GH_OWNER?.trim() ?? null);
   const reviews = result.rows.filter(row => row.type === "pr-review");
   const count = `${reviews.length} pull request${reviews.length === 1 ? "" : "s"} awaiting review`;
-  // An unread source is never a count of zero: say it could not be read.
-  const summary = !result.error ? count : reviews.length ? `${count} (list incomplete)` : "Review requests could not be checked";
+  // An unread source is never a count of zero: say it could not be read. Only the review-requested search
+  // matters here: when just your pull requests or issues failed, the review list is complete.
+  const unread = reviewsUnread(result);
+  const summary = !unread ? count : reviews.length ? `${count} (list incomplete)` : "Review requests could not be checked";
   const escape = (text: string) => text.replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[char]!);
@@ -30,7 +39,7 @@ export async function refreshGithub(args = process.argv.slice(2)) {
     "details{margin:8px 0}summary{cursor:pointer;color:#919897}pre{white-space:pre-wrap;font:12px ui-monospace,Consolas,monospace;color:#919897}" +
     "@media(max-width:520px){td{display:block;padding:2px 0}td.k{border:0;padding-top:10px}}";
   const problem = result.error
-    ? `<p>${escape(result.error)}</p>${result.detail ? `<details><summary>Details</summary><pre>${escape(result.detail)}</pre></details>` : ""}`
+    ? `<p>${escape(unread ? result.error : otherSearches(result))}</p>${result.detail ? `<details><summary>Details</summary><pre>${escape(result.detail)}</pre></details>` : ""}`
     : "";
   const html = `<style>${style}</style>
     <h1>Review queue</h1><p>${escape(summary)}</p>

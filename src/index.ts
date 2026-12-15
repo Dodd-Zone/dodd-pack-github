@@ -28,7 +28,17 @@ export interface GithubResult {
   error?: string;
   /** The tool's own words for the failure (the gh message), for a details fold. Never the headline. */
   detail?: string;
+  /** Which of the three searches could not be read (kept in memory with the error, never saved). Absent
+   *  with an `error` means unknown: treat every search as unread. */
+  failed?: GithubSearch[];
   hint?: string;
+}
+export type GithubSearch = "reviews" | "mine" | "issues";
+
+/** Whether the review-requested search is the one that failed: only then are review requests unread. */
+export function reviewsUnread(source: { error?: string; failed?: GithubSearch[] } | null | undefined): boolean {
+  if (!source?.error) return false;
+  return source.failed ? source.failed.includes("reviews") : true;
 }
 export interface GithubReaderOptions {
   cacheFile: string;
@@ -56,9 +66,12 @@ interface GhRecord {
  *  environment variable) is not a sentence for the owner: it goes in `detail`. */
 export function describeGithubFailure(messages: string[]): string {
   const raw = messages.join("\n");
-  if (/ENOENT|not recognized|not found/i.test(raw) && !/HTTP 404/i.test(raw)) return "The GitHub CLI (gh) was not found. Install it, then run `gh auth login`.";
+  // "gh is missing" is only the operating system's own message: a GitHub "not found" (a repository, a user) is not it.
+  if (/\bENOENT\b|is not recognized|command not found/i.test(raw)) return "The GitHub CLI (gh) was not found. Install it, then run `gh auth login`.";
   if (/gh auth login|GH_TOKEN|GITHUB_TOKEN|not logged in|bad credentials|HTTP 401/i.test(raw)) return "The GitHub CLI is not signed in. Run `gh auth login`.";
-  if (/rate limit|abuse|HTTP 403/i.test(raw)) return "GitHub is limiting searches right now. Try again in a few minutes.";
+  if (/rate limit|abuse detection/i.test(raw)) return "GitHub is limiting searches right now. Try again in a few minutes.";
+  // A 403 is not always a limit: an organization's SAML single sign-on, or a token without the scope, refuse too.
+  if (/\b403\b|forbidden/i.test(raw)) return "GitHub refused the request (403). Your account may need access to this organization.";
   if (/timed out/i.test(raw)) return "GitHub did not answer in time.";
   return "GitHub returned an error.";
 }
@@ -123,7 +136,7 @@ export function createGithubReader(options: GithubReaderOptions) {
     );
   }
 
-  async function fetchGithub(owner: string | null): Promise<{ rows: GithubRow[]; failures: string[] }> {
+  async function fetchGithub(owner: string | null): Promise<{ rows: GithubRow[]; failures: string[]; failed: GithubSearch[] }> {
     // Three parallel queries: review requested from me, my PRs, my issues.
     const issueFields = ["number", "title", "repository", "url", "updatedAt", "state"];
 
@@ -139,23 +152,25 @@ export function createGithubReader(options: GithubReaderOptions) {
     // empty list, so Inbound said "Nothing from GitHub" while 48 reviews waited.
     // Failures are collected and reported with whatever rows did come back.
     const failures: string[] = [];
-    const guard = (what: string, p: Promise<unknown>) =>
+    const failed: GithubSearch[] = [];
+    const guard = (kind: GithubSearch, what: string, p: Promise<unknown>) =>
       p.catch((err) => {
         log.warn("gh failed", { args: what, error: (err as Error).message });
         failures.push(`${what}: ${(err as Error).message}`);
+        failed.push(kind);
         return [];
       });
     const [reviewRequested, authored, issues] = await Promise.all([
-      guard("graphql review-requested", ghPullRequests("user-review-requested:@me", owner)),
-      guard("graphql author", ghPullRequests("author:@me", owner)),
-      guard("search issues", runGh(issueQuery)),
+      guard("reviews", "graphql review-requested", ghPullRequests("user-review-requested:@me", owner)),
+      guard("mine", "graphql author", ghPullRequests("author:@me", owner)),
+      guard("issues", "search issues", runGh(issueQuery)),
     ]);
 
     const rows: GithubRow[] = [];
     for (const pr of asArray(reviewRequested)) rows.push(rowFromGhPR(pr as GhRecord, "pr-review"));
     for (const pr of asArray(authored)) rows.push(rowFromGhPR(pr as GhRecord, "pr-mine"));
     for (const it of asArray(issues)) rows.push(rowFromGhIssue(it as GhRecord));
-    return { rows: uniqueByKey(rows), failures };
+    return { rows: uniqueByKey(rows), failures, failed };
   }
 
   /** One row per key: Inbound's row identity, archive entry and table item are all the key. A pull
@@ -255,7 +270,7 @@ export function createGithubReader(options: GithubReaderOptions) {
     if (active) return active;
     const pending = (async () => {
       try {
-        const { rows, failures } = await fetchGithub(owner);
+        const { rows, failures, failed } = await fetchGithub(owner);
         const data: GithubResult = { rows, cached: false, fetchedAt: new Date().toISOString() };
         if (failures.length) {
           // Still cached for GH_CACHE_MS: retrying on every page load while the
@@ -265,6 +280,7 @@ export function createGithubReader(options: GithubReaderOptions) {
             ? `GitHub could not be read, so this list is empty. ${why}`
             : `${failures.length} of 3 GitHub searches failed, so this list is incomplete. ${why}`;
           data.detail = failures.join("\n");
+          data.failed = failed;
         }
         ghCache = { at: Date.now(), key: owner ?? "", data };
         if (!failures.length) {
@@ -282,7 +298,7 @@ export function createGithubReader(options: GithubReaderOptions) {
           cached: false,
           error: `GitHub could not be read. ${describeGithubFailure([(err as Error).message])}`,
           detail: (err as Error).message,
-          hint: "Is `gh` on PATH and `gh auth status` healthy?",
+          failed: ["reviews", "mine", "issues"] as GithubSearch[],
         };
       } finally {
         refreshing.delete(owner);

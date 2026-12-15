@@ -1,5 +1,5 @@
 import path from "node:path";
-import { createGithubReader } from "./index.ts";
+import { createGithubReader, reviewsUnread, type GithubSearch } from "./index.ts";
 import { githubTable } from "./table.ts";
 
 export const version = 1;
@@ -20,10 +20,12 @@ export function createDashboardProvider(context: { cacheDir: string; config: Rec
     attention: (_id: string, source: {
       rows: { type: string; archived?: boolean; age_iso?: string }[];
       error?: string;
+      failed?: GithubSearch[];
     } | null) => {
       const reviews = (source?.rows ?? []).filter(row => !row.archived && /review/i.test(row.type));
+      // Another search failing (your pull requests, your issues) does not make the review requests unknown.
       if (!reviews.length) {
-        return source?.error ? {
+        return source?.error && reviewsUnread(source) ? {
           severity: "notice", title: "Review requests could not be checked",
           reason: source.error.split("\n")[0], href: "/inbound?tab=github",
         } : null;
@@ -32,7 +34,7 @@ export function createDashboardProvider(context: { cacheDir: string; config: Rec
       return {
         severity: "attention",
         title: `${reviews.length} pull request${reviews.length === 1 ? "" : "s"} awaiting review`,
-        reason: "Review requested", href: "/inbound?tab=github", when: oldest,
+        reason: reviewsUnread(source) ? "Review requested, and the list is incomplete" : "Review requested", href: "/inbound?tab=github", when: oldest,
       };
     },
   };

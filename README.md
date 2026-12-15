@@ -47,7 +47,10 @@ node dist/refresh.mjs --workspace "<workspace>" --owner "<github-owner>"
 ```
 
 Omit `--owner` to use `DODD_GH_OWNER` or search all visible repositories. A
-partial refresh exits with status 1 and preserves the last complete cache.
+partial refresh exits with status 1 and preserves the last complete cache. The
+page uses the dashboard's dark colours, says in one sentence what could not be
+read, and keeps the `gh` message in a Details fold. An unread source reads
+"Review requests could not be checked", never zero.
 
 ## Build and test from source
 

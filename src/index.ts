@@ -1,0 +1,324 @@
+import fs from "node:fs";
+import { spawn } from "node:child_process";
+import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
+const GH_TIMEOUT_MS = 15_000;
+const GH_CACHE_MS = 60_000;
+/** A personal review request is an explicit request for the owner's decision (Dodd's Inbound contract). */
+const REVIEW_DECISION = { kind: "review-request", label: "Review requested" } as const;
+export interface GithubRow {
+  source: string;
+  srcLabel: string;
+  type: string;
+  key: string;
+  title?: string;
+  url?: string;
+  age_iso?: string;
+  age?: string;
+  meta?: Record<string, unknown>;
+  raw?: unknown;
+  /** An explicit request for the owner's decision. Dodd shows the row in Review as well as Inbound. */
+  decision?: { kind: string; label?: string };
+}
+export interface GithubResult {
+  rows: GithubRow[];
+  cached: boolean;
+  fetchedAt?: string;
+  error?: string;
+  hint?: string;
+}
+export interface GithubReaderOptions {
+  cacheFile: string;
+  warn?: (message: string, fields: Record<string, unknown>) => void;
+}
+// Shape of a GitHub PR/issue record as returned by `gh search --json`.
+interface GhRecord {
+  number?: unknown;
+  title?: unknown;
+  repository?: { name?: unknown; nameWithOwner?: unknown };
+  url?: unknown;
+  updatedAt?: unknown;
+  createdAt?: unknown;
+  state?: unknown;
+  // Pull requests from the GraphQL search (GH_PR_QUERY) only.
+  isDraft?: unknown;
+  reviewDecision?: string | null;
+  comments?: { totalCount?: number };
+  reviewThreads?: { nodes?: { isResolved?: boolean }[] };
+  commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: string } | null } }[] };
+}
+
+
+/** Independent reader instance for one workspace cache. */
+export function createGithubReader(options: GithubReaderOptions) {
+  const log = { warn: options.warn ?? (() => {}) };
+  let ghCache: { at: number; key: string; data: GithubResult | null } = {
+    at: 0,
+    key: "",
+    data: null,
+  };
+
+  // ============ Source: GitHub via gh CLI ============
+
+  function runGh(args: string[], timeoutMs = GH_TIMEOUT_MS, shell = false): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const child = spawn("gh", args, { windowsHide: true, shell, env: withoutMcpBridgeCredentials(process.env) });
+      let stdout = "";
+      let stderr = "";
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error("gh timed out"));
+      }, timeoutMs);
+      child.stdout.on("data", (d) => {
+        stdout += d.toString("utf8");
+      });
+      child.stderr.on("data", (d) => {
+        stderr += d.toString("utf8");
+      });
+      child.on("error", (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        if (code !== 0) return reject(new Error(`gh exit ${code}: ${stderr.trim() || "no output"}`));
+        try {
+          resolve(JSON.parse(stdout || "[]"));
+        } catch (err) {
+          reject(new Error("gh produced invalid JSON: " + (err as Error).message));
+        }
+      });
+    });
+  }
+
+  /** One GraphQL search for open pull requests, with what the Inbound table shows
+   *  beside each: CI state of the last commit, review decision, draft, and the
+   *  review threads (resolved or not) and comment count. Minified: it is passed as
+   *  one argument. */
+  const GH_PR_QUERY =
+    "query($q:String!){search(query:$q,type:ISSUE,first:50){nodes{... on PullRequest{number title url state isDraft createdAt updatedAt reviewDecision repository{name nameWithOwner} comments{totalCount} reviewThreads(first:100){totalCount nodes{isResolved}} commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}";
+
+  /** An owner (user or org) is a login: letters, digits, `-`, `_`, `.`. Anything else is not put in a query. */
+  const GH_LOGIN = /^[A-Za-z0-9_.-]{1,100}$/;
+
+  function ghPullRequests(search: string, owner: string | null): Promise<unknown> {
+    const scope = owner && GH_LOGIN.test(owner) ? ` user:${owner}` : "";
+    // No shell: the query has spaces and braces that cmd.exe would split.
+    return runGh(["api", "graphql", "-f", `query=${GH_PR_QUERY}`, "-f", `q=is:pr is:open archived:false ${search}${scope}`], GH_TIMEOUT_MS, false).then(
+      (res) => (res as { data?: { search?: { nodes?: unknown[] } } })?.data?.search?.nodes ?? [],
+    );
+  }
+
+  async function fetchGithub(owner: string | null): Promise<{ rows: GithubRow[]; failures: string[] }> {
+    // Three parallel queries: review requested from me, my PRs, my issues.
+    const issueFields = ["number", "title", "repository", "url", "updatedAt", "state"];
+
+    // "Awaiting my review" is a request addressed to the user personally.
+    // `review-requested:@me` also matches a team the user belongs to (49 rows
+    // where `user-review-requested:@me` found 5), which made every PR a team had
+    // been asked about look like the user's own blocker, so only the personal
+    // qualifier is searched.
+    const issueQuery = ["search", "issues", "--assignee", "@me", "--state", "open", "--limit", "50", "--json", issueFields.join(",")];
+    if (owner) issueQuery.push("--owner", owner);
+
+    // A failed search (most often GitHub's search rate limit) used to become an
+    // empty list, so Inbound said "Nothing from GitHub" while 48 reviews waited.
+    // Failures are collected and reported with whatever rows did come back.
+    const failures: string[] = [];
+    const guard = (what: string, p: Promise<unknown>) =>
+      p.catch((err) => {
+        log.warn("gh failed", { args: what, error: (err as Error).message });
+        failures.push(`${what}: ${(err as Error).message}`);
+        return [];
+      });
+    const [reviewRequested, authored, issues] = await Promise.all([
+      guard("graphql review-requested", ghPullRequests("user-review-requested:@me", owner)),
+      guard("graphql author", ghPullRequests("author:@me", owner)),
+      guard("search issues", runGh(issueQuery)),
+    ]);
+
+    const rows: GithubRow[] = [];
+    for (const pr of asArray(reviewRequested)) rows.push(rowFromGhPR(pr as GhRecord, "pr-review"));
+    for (const pr of asArray(authored)) rows.push(rowFromGhPR(pr as GhRecord, "pr-mine"));
+    for (const it of asArray(issues)) rows.push(rowFromGhIssue(it as GhRecord));
+    return { rows: uniqueByKey(rows), failures };
+  }
+
+  /** One row per key: Inbound's row identity, archive entry and table item are all the key. A pull
+   *  request that is both awaiting your review and yours keeps its review row (the first one). */
+  function uniqueByKey(rows: GithubRow[]): GithubRow[] {
+    const seen = new Set<string>();
+    return rows.filter((row) => !seen.has(row.key) && !!seen.add(row.key));
+  }
+
+  /** Rows saved before the decision marker existed: a review request is a decision request. */
+  function withDecision(row: GithubRow): GithubRow {
+    return row.type === "pr-review" && !row.decision ? { ...row, decision: REVIEW_DECISION } : row;
+  }
+
+  function asArray(v: unknown): unknown[] {
+    return Array.isArray(v) ? v : [];
+  }
+
+  /** GitHub's check rollup state, as the table says it. `none` is a PR with no checks. */
+  type PrCi = "passing" | "failing" | "running" | "none";
+
+  function ciOf(pr: GhRecord): PrCi {
+    switch (pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state) {
+      case "SUCCESS":
+        return "passing";
+      case "FAILURE":
+      case "ERROR":
+        return "failing";
+      case "PENDING":
+      case "EXPECTED":
+        return "running";
+      default:
+        return "none";
+    }
+  }
+
+  function rowFromGhPR(pr: GhRecord, type: string): GithubRow {
+    const updatedAt = pr.updatedAt as string | undefined;
+    const createdAt = pr.createdAt as string | undefined;
+    const threads = pr.reviewThreads?.nodes ?? [];
+    return {
+      source: "github",
+      srcLabel: "GitHub",
+      type,
+      ...(type === "pr-review" ? { decision: REVIEW_DECISION } : {}),
+      key: `${pr.repository?.nameWithOwner}#${pr.number}`,
+      title: pr.title as string | undefined,
+      url: pr.url as string | undefined,
+      age_iso: updatedAt || createdAt,
+      age: ageLabel(updatedAt || createdAt),
+      meta: {
+        repo: pr.repository?.name,
+        pr: "#" + pr.number,
+        state: pr.state,
+        draft: pr.isDraft === true,
+        ci: ciOf(pr),
+        decision: pr.reviewDecision ?? "",
+        comments: pr.comments?.totalCount ?? 0,
+        // Review threads still open (of the first 100 on the PR).
+        unresolved: threads.filter((t) => t.isResolved === false).length,
+      },
+      raw: pr,
+    };
+  }
+  function rowFromGhIssue(it: GhRecord): GithubRow {
+    const updatedAt = it.updatedAt as string | undefined;
+    return {
+      source: "github",
+      srcLabel: "GitHub",
+      type: "issue",
+      key: `${it.repository?.nameWithOwner}#${it.number}`,
+      title: it.title as string | undefined,
+      url: it.url as string | undefined,
+      age_iso: updatedAt,
+      age: ageLabel(updatedAt),
+      meta: { repo: it.repository?.name, issue: "#" + it.number, state: it.state },
+      raw: it,
+    };
+  }
+
+  /** The warm in-memory result for this owner, if any (keyed by owner, so a config change refetches). */
+  function warmGithub(owner: string | null): GithubResult | null {
+    return ghCache.data && ghCache.key === (owner ?? "") && Date.now() - ghCache.at < GH_CACHE_MS ? ghCache.data : null;
+  }
+
+  // Stale-while-revalidate. With a plain
+  // 60 s cache every first page load after a minute (and every cold start) waited
+  // for them. Now an expired result is served at once, marked with when it was
+  // fetched, while one background refresh runs; the last result is also kept on
+  // disk so a restart serves it instead of waiting. Only the very first fetch on
+  // a machine blocks.
+  const GH_DISK = () => options.cacheFile;
+  const refreshing = new Map<string | null, Promise<GithubResult>>();
+
+  function fetchAndStoreGithub(owner: string | null): Promise<GithubResult> {
+    const active = refreshing.get(owner);
+    if (active) return active;
+    const pending = (async () => {
+      try {
+        const { rows, failures } = await fetchGithub(owner);
+        const data: GithubResult = { rows, cached: false, fetchedAt: new Date().toISOString() };
+        if (failures.length) {
+          // Still cached for GH_CACHE_MS: retrying on every page load while the
+          // search API is rate-limiting would only extend the limit.
+          data.error = `${failures.length} of 3 GitHub searches failed, so this list is incomplete. First: ${failures[0]}`;
+        }
+        ghCache = { at: Date.now(), key: owner ?? "", data };
+        if (!failures.length) {
+          try {
+            writeFileAtomic(GH_DISK(), JSON.stringify({ key: owner ?? "", data }));
+          } catch (err) {
+            log.warn("github cache not written", { error: (err as Error).message });
+          }
+        }
+        return data;
+      } catch (err) {
+        log.warn("github fetch failed", { error: (err as Error).message });
+        return {
+          rows: [],
+          cached: false,
+          error: (err as Error).message,
+          hint: "Is `gh` on PATH and `gh auth status` healthy?",
+        };
+      } finally {
+        refreshing.delete(owner);
+      }
+    })();
+    refreshing.set(owner, pending);
+    return pending;
+  }
+
+  /** The last GitHub result for this owner, however old: memory, else disk. */
+  function lastGithub(owner: string | null): GithubResult | null {
+    if (ghCache.data && ghCache.key === (owner ?? "")) return ghCache.data;
+    try {
+      const saved = JSON.parse(fs.readFileSync(GH_DISK(), "utf8")) as { key?: string; data?: GithubResult };
+      if (saved.key === (owner ?? "") && saved.data && Array.isArray(saved.data.rows)) {
+        const data = { ...saved.data, rows: saved.data.rows.map(withDecision) };
+        ghCache = { at: 0, key: saved.key, data }; // at 0: stale, refreshed below
+        return data;
+      }
+    } catch {
+      /* no saved result yet */
+    }
+    return null;
+  }
+
+  async function read(owner: string | null): Promise<GithubResult> {
+    const warm = warmGithub(owner);
+    if (warm) return warm;
+    const stale = lastGithub(owner);
+    if (stale) {
+      void fetchAndStoreGithub(owner);
+      return { ...stale, cached: true };
+    }
+    return fetchAndStoreGithub(owner);
+  }
+
+
+  return { read, cached: lastGithub, refresh: fetchAndStoreGithub };
+}
+
+function ageLabel(iso?: string): string {
+  if (!iso) return "";
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  const diff = Date.now() - t;
+  // A future instant (a calendar event) reads "in 3h"; this used to return the
+  // literal "soon" for every one of them.
+  const pre = diff < 0 ? "in " : "";
+  const min = Math.round(Math.abs(diff) / 60000);
+  if (min < 60) return `${pre}${min}m`;
+  const hr = Math.round(min / 60);
+  if (hr < 24) return `${pre}${hr}h`;
+  const day = Math.round(hr / 24);
+  if (day < 14) return `${pre}${day}d`;
+  const wk = Math.round(day / 7);
+  return `${pre}${wk}w`;
+}
+

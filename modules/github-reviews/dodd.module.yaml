@@ -1,0 +1,8 @@
+name: github-reviews
+description: GitHub review queue produced by the standalone GitHub reader.
+contributes:
+  pages:
+    - id: reviews
+      label: Review queue
+      snapshot: true
+      today: true

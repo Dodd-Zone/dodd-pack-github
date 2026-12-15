@@ -1,0 +1,94 @@
+name: CI
+
+# GitHub-hosted runners only. Building and testing the pack needs a Dodd core checkout with its
+# dependencies (scripts/build.mjs bundles core-lib and tasks from it). Each run checks out the
+# core at the tag this release is built and tested against (v0.60.0, the whole of host.core)
+# beside the pack. The core is public: its checkout needs no key.
+#
+# The contract self-test and the dist check also run on release/* branches and tags with
+# --release: dist/ is committed only by the release commit, and it must equal a fresh build.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      core-ref:
+        description: "Core branch, tag or commit to test against (default: the matrix)"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks (${{ matrix.os }}, Node ${{ matrix.node }}, core ${{ matrix.core-ref }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        # 24 (the floor) and 26 (the current release). Node 22 is not supported.
+        node: [24, 26]
+        core-ref: [v0.60.0]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      DODD_CORE_ROOT: ${{ github.workspace }}/core
+      DODD_NO_BROWSER: "1"
+      # Release commits and tags must carry a dist/ equal to a fresh build against the core they
+      # were built on (v0.60.0, the release core). A manual run against another core ref bundles
+      # different core code, so its build is not byte-equal and only the plain check runs there.
+      RELEASE_FLAG: ${{ (startsWith(github.head_ref || github.ref_name, 'release/') || github.ref_type == 'tag') && !inputs.core-ref && '--release' || '' }}
+    steps:
+      - name: No line-ending conversion
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: pack
+          persist-credentials: false
+      - name: Core checkout
+        uses: actions/checkout@v4
+        with:
+          repository: Dodd-Zone/dodd
+          ref: ${{ inputs.core-ref || matrix.core-ref }}
+          path: core
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: core/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install the core
+        working-directory: core
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install the pack
+        working-directory: pack
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        working-directory: pack
+        run: node scripts/build.mjs typecheck --core ../core
+      - name: Self-tests
+        working-directory: pack
+        run: node scripts/build.mjs selftest --core ../core
+      - name: Build dist/ and check it
+        working-directory: pack
+        shell: bash
+        run: |
+          # A release commit carries dist/: it must equal a fresh build, so do not overwrite it.
+          if [ -n "$RELEASE_FLAG" ]; then
+            node scripts/check-dist.mjs --core ../core --release
+          else
+            node scripts/build.mjs build --core ../core
+            node scripts/check-dist.mjs --core ../core
+          fi
+      - name: Contract self-test
+        working-directory: pack
+        run: node scripts/contract.selftest.mjs

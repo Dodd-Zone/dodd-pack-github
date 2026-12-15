@@ -1,0 +1,39 @@
+name: task-pr-drift
+type: cache-writer
+description: >
+  Finds open tasks whose linked PRs have merged or closed, groups their current
+  PR states and waiting context, and asks what acceptance work remains.
+  It never changes task status. Unchanged states are acknowledged once, or
+  offered again after a seven-day snooze; changed terminal states can ask again.
+  Read-only on GitHub (gh pr view), with bounded lookups and visible partial
+  failures; without gh it says so and does nothing.
+  See "Code work fields and PR drift" in the Dodd core task documentation.
+platform: local
+frequency: daily
+time: "09:15"
+timezone: Asia/Yerevan
+created: 2026-11-06
+
+display:
+  name: "Task PR Drift"
+  label: "PR"
+  color: "#22c55e"
+  summary: "Asks what acceptance work remains when linked PRs merge or close, keeping task status decisions manual."
+  category: "Maintenance"
+  group: "Repos & releases"
+
+runner: node
+exec:
+  command: node
+  args: ["../../../../dist/pr-drift-cli.mjs"]
+  base: job
+allowedTools: []
+model: none
+timeoutMin: 5
+# Off by default (switch it on in System > Jobs): free, but one gh call per
+# distinct linked PR, and it raises reconciliation questions in Needs you.
+enabled: false
+ingestsExternalContent: false
+managedBy: jobs
+outputs:
+  - .dodd/decisions/

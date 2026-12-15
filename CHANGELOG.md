@@ -1,0 +1,45 @@
+# Changelog
+
+## 0.3.0 (2026-12-15)
+
+First public release, from the Dodd-Zone organization.
+
+- **Changed:** `host.core` is now `>=0.60.0 <0.61.0` (was `>=0.51.0 <0.54.0`). `dist/` is rebuilt against core v0.60.0: the bundled core code no longer names a private pack. No change to the provider, the reviews page or either job. `scripts/contract.selftest.mjs` checks the gate for core 0.53.0, 0.59.99, 0.60.0, 0.60.99 and 0.61.0.
+- **Changed:** CI uses GitHub-hosted runners and an anonymous checkout of the core at tag `v0.60.0`; the repository starts from one snapshot commit.
+
+### Upgrade notes
+
+- **Before:** install this release before or together with core 0.60.0: a core outside `>=0.60.0 <0.61.0` holds the pack (`core-out-of-range`). If the workspace has a `dodd.packs.lock.json`, back it up and refresh the GitHub entry to version 0.3.0, source `dodd-zone`, and its new artifact identity.
+- **Verify:** `/inbound?tab=github` lists the same rows; System > Jobs lists `task-pr-drift` and `upstream-watch`.
+
+## 0.2.1 (2026-12-15)
+
+- **Changed:** Supports core 0.53: `host.core` is now `>=0.51.0 <0.54.0` (was `>=0.51.0 <0.53.0`), tested on core 0.51.0 and core 0.53.0. `dist/` is rebuilt against core v0.53.0; no pack code changed. `scripts/contract.selftest.mjs` checks the gate for core 0.53.0, 0.53.99 and 0.54.0.
+
+### Upgrade notes
+
+- **Before:** install this release before or together with core 0.53.0: core 0.53.0 holds GitHub 0.2.0 (`core-out-of-range`). If the workspace has a `dodd.packs.lock.json`, back it up and refresh the GitHub entry to 0.2.1 and its new artifact identity.
+- **Verify:** `/inbound?tab=github` lists the same rows; System > Jobs lists `task-pr-drift` and `upstream-watch`.
+
+## 0.2.0
+
+- **Added:** `dodd.pack.yaml`, a `dodd.pack/1` manifest with `host.core: ">=0.51.0 <0.53.0"` (tested on core 0.51.0 and core stage), the provider, the `reviews` page and both jobs as declared contributions, and the core files the pack uses under `x-core-internals`. All three modules stay.
+- **Added:** the `dist/` release rule: `dist/` is committed only by the release commit, and `scripts/check-dist.mjs --release` proves it is byte-equal to a fresh build. CI runs it on release branches and tags.
+- **Added:** `scripts/contract.selftest.mjs` and CI (typecheck, self-tests, dist check, contract self-test on core `stage` and `v0.51.0`).
+- **Changed:** Node 24 or newer (was 22), as for the other Dodd packs.
+- **Changed:** `dist/THIRD_PARTY_NOTICES.txt` is written with LF endings, so it is the same bytes on every platform.
+- First release: it also carries everything below, which was prepared as 0.1.0.
+
+### Upgrade notes
+
+- **Before:** nothing; `dist/provider.cjs` and the module and job IDs are unchanged.
+- **Automatic:** on core 0.51 or later the pack stays active. Core 0.50.x is outside `host.core`: the gate holds the pack there.
+- **Verify:** `/inbound?tab=github` lists the same rows and saved filters; System > Jobs lists `task-pr-drift` and `upstream-watch`.
+
+### Earlier changes in this release
+
+- Ship the GitHub Inbound provider, review snapshots, installer and PR drift
+  job as an independently installable pack.
+- Preserve existing GitHub module and job IDs, review cache and archive keys.
+- Mark review requests as decision requests (`decision: { kind: "review-request" }`) for Dodd's Inbound contract, so they appear in Review and Inbound as one item. Routine pull requests and issues stay in Inbound only.
+- Keep one row per pull request when it is both awaiting your review and yours. Saved caches from earlier builds still load.

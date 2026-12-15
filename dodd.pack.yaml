@@ -1,0 +1,40 @@
+schema: dodd.pack/1
+id: github
+version: 0.3.0
+label: GitHub
+description: GitHub review requests, authored pull requests and assigned issues in Dodd's Inbound and Today, a standalone review queue page, a task PR-drift job and an upstream watch job. Reads GitHub through the gh CLI.
+packApi: 1
+# Tested on core 0.60.0. The provider and the PR-drift job are
+# bundled with the core code they use; the upstream-watch job loads the core files listed
+# under x-core-internals by path.
+host:
+  core: ">=0.60.0 <0.61.0"
+requires:
+  capabilities: []
+contributions:
+  # The Inbound reader and renderer, and the Today attention row (module github). dist/ is
+  # committed by the release commit only: every job and the installer run from it.
+  - id: github-provider
+    type: provider
+    entry: dist/provider.cjs
+    files: [dist/, modules/github/dodd.module.yaml]
+  # The standalone review queue page (module github-reviews).
+  - { id: reviews, type: page, entry: modules/github-reviews/dodd.module.yaml }
+  - { id: task-pr-drift, type: job, entry: modules/github/jobs/task-pr-drift/config.yaml }
+  - id: upstream-watch
+    type: job
+    entry: modules/upstream-watch/jobs/upstream-watch/config.yaml
+    files: [modules/upstream-watch/dodd.module.yaml]
+# The provider and the PR-drift job are bundled with the core-lib and tasks code they use,
+# built from a core checkout (scripts/build.mjs). The upstream-watch job loads these core
+# files from DODD_CORE_ROOT by path.
+x-core-internals:
+  bundled: ["@dodd/core-lib/fs-atomic", "@dodd/core-lib/gh-accounts", "@dodd/core-lib/legacy-names", "@dodd/core-lib/mcp-bridge-env", "@dodd/tasks"]
+  via: dist/upstream-watch.mjs
+  scripts:
+    - packages/core-lib/src/gh-accounts.mjs
+    - packages/core-lib/src/is-main.mjs
+    - ops/scripts/lib/workspace.mjs
+    - ops/scripts/lib/legacy-names.mjs
+  reads: [tasks, decisions, the workspace config, .dodd/cache/github-inbound.json, the upstream watchlist]
+  writes: [.dodd/cache/github-inbound.json, decisions (task PR drift), .dodd/cache/upstream/, content/ops-runs/upstream-watch/]

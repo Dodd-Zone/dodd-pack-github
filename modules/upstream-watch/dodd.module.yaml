@@ -1,0 +1,4 @@
+name: upstream-watch
+description: Watches upstream repos/branches for drift against a watchlist and writes a ledger (node job, uses gh).
+config:
+  watchlist: {description: "Watchlist YAML (which upstream repos/branches to watch), relative to the workspace root; defaults to watchlist.yaml in the job folder"}

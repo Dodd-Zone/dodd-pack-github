@@ -48,7 +48,14 @@ async function main() {
     const otherWorkspace = createGithubReader({ cacheFile: path.join(dir, "other.json") });
     assert.equal(otherWorkspace.cached(diskOwner), null, "instances isolate workspace state");
     const partial = await reader.read("unavailable");
-    assert.match(partial.error ?? "", /1 of 3 GitHub searches failed/);
+    assert.match(partial.error ?? "", /^1 of 3 GitHub searches failed, so this list is incomplete\. GitHub returned an error\.$/);
+    assert.match(partial.detail ?? "", /^graphql review-requested: gh exit 1/, "the tool's own words are kept apart, for a details fold");
+    assert.doesNotMatch(partial.error ?? "", /gh exit|graphql|GH_TOKEN/, "the headline never shows the tool's sentence");
+    const { describeGithubFailure } = await import("./index.ts");
+    assert.match(describeGithubFailure(["graphql author: gh exit 4: To get started with GitHub CLI, please run: gh auth login\nAlternatively, populate the GH_TOKEN environment variable"]), /not signed in\. Run \`gh auth login\`\.$/);
+    assert.match(describeGithubFailure(["search issues: spawn gh ENOENT"]), /gh\) was not found/);
+    assert.match(describeGithubFailure(["search issues: gh exit 1: API rate limit exceeded"]), /limiting searches/);
+    assert.match(describeGithubFailure(["gh timed out"]), /did not answer in time/);
     assert.equal(fs.readFileSync(cacheFile, "utf8"), saved, "partial results preserve last complete disk cache");
     // The Inbound contract: a review request is a decision request with one identity per row key.
     const { inboundDecision, inboundItemId } = await import("@dodd/core-lib/inbound-contract");
@@ -99,6 +106,18 @@ async function main() {
     assert.equal(snapshot.summary, "1 pull request awaiting review");
     assert.ok(snapshot.html.includes("&lt;script&gt;Review&lt;/script&gt;"));
     assert.ok(!snapshot.html.includes("<script>Review"));
+    // The page carries the dark app's colours and fills the frame: no white panel, no fixed width.
+    assert.match(snapshot.html, /color-scheme:dark/);
+    assert.match(snapshot.html, /background:#05090a/);
+    assert.doesNotMatch(snapshot.html, /#ddd|[{;]width:\d+px/);
+    // An unreadable source is "could not be checked", never a count of zero, and the raw message sits in a fold.
+    process.exitCode = 0;
+    await refreshGithub(["--workspace", dir, "--owner", "unavailable"]);
+    const unread = JSON.parse(fs.readFileSync(path.join(dir, ".dodd/cache/pack-pages/github-reviews/reviews.json"), "utf8"));
+    assert.equal(unread.summary, "Review requests could not be checked");
+    assert.match(unread.html, /<p>1 of 3 GitHub searches failed, so this list is incomplete\. GitHub returned an error\.<\/p>/);
+    assert.match(unread.html, /<details><summary>Details<\/summary><pre>graphql review-requested: gh exit 1/);
+    process.exitCode = 0;
     console.log("GitHub reader owner isolation, shared refresh and disk compatibility passed");
   } finally {
     stub.mock.restore();

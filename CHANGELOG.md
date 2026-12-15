@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Changed:** A GitHub failure is one plain sentence that names the source and what to do ("1 of 3 GitHub searches failed, so this list is incomplete. The GitHub CLI is not signed in. Run `gh auth login`."), not the `gh` message with its exit code and environment variable. The tool's own words are kept in a new `detail` field of the reader's result; the review queue page shows them in a Details fold.
+- **Changed:** The Review queue snapshot page uses the dashboard's dark colours and fills its frame at any width (it was a white page with black text), and says "Review requests could not be checked" instead of an empty count when GitHub could not be read.
+
 ## 0.3.0 (2026-12-15)
 
 First public release, from the Dodd-Zone organization.

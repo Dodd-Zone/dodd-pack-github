@@ -24,7 +24,10 @@ export interface GithubResult {
   rows: GithubRow[];
   cached: boolean;
   fetchedAt?: string;
+  /** One plain sentence: which source failed, why, and what to do. */
   error?: string;
+  /** The tool's own words for the failure (the gh message), for a details fold. Never the headline. */
+  detail?: string;
   hint?: string;
 }
 export interface GithubReaderOptions {
@@ -48,6 +51,17 @@ interface GhRecord {
   commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: string } | null } }[] };
 }
 
+
+/** What went wrong, in one plain sentence. The raw gh message (an exit code, a query name, an
+ *  environment variable) is not a sentence for the owner: it goes in `detail`. */
+export function describeGithubFailure(messages: string[]): string {
+  const raw = messages.join("\n");
+  if (/ENOENT|not recognized|not found/i.test(raw) && !/HTTP 404/i.test(raw)) return "The GitHub CLI (gh) was not found. Install it, then run `gh auth login`.";
+  if (/gh auth login|GH_TOKEN|GITHUB_TOKEN|not logged in|bad credentials|HTTP 401/i.test(raw)) return "The GitHub CLI is not signed in. Run `gh auth login`.";
+  if (/rate limit|abuse|HTTP 403/i.test(raw)) return "GitHub is limiting searches right now. Try again in a few minutes.";
+  if (/timed out/i.test(raw)) return "GitHub did not answer in time.";
+  return "GitHub returned an error.";
+}
 
 /** Independent reader instance for one workspace cache. */
 export function createGithubReader(options: GithubReaderOptions) {
@@ -246,7 +260,11 @@ export function createGithubReader(options: GithubReaderOptions) {
         if (failures.length) {
           // Still cached for GH_CACHE_MS: retrying on every page load while the
           // search API is rate-limiting would only extend the limit.
-          data.error = `${failures.length} of 3 GitHub searches failed, so this list is incomplete. First: ${failures[0]}`;
+          const why = describeGithubFailure(failures);
+          data.error = failures.length >= 3
+            ? `GitHub could not be read, so this list is empty. ${why}`
+            : `${failures.length} of 3 GitHub searches failed, so this list is incomplete. ${why}`;
+          data.detail = failures.join("\n");
         }
         ghCache = { at: Date.now(), key: owner ?? "", data };
         if (!failures.length) {
@@ -262,7 +280,8 @@ export function createGithubReader(options: GithubReaderOptions) {
         return {
           rows: [],
           cached: false,
-          error: (err as Error).message,
+          error: `GitHub could not be read. ${describeGithubFailure([(err as Error).message])}`,
+          detail: (err as Error).message,
           hint: "Is `gh` on PATH and `gh auth status` healthy?",
         };
       } finally {

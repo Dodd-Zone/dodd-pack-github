@@ -1,0 +1,7 @@
+[
+  {
+    "path": "dist/THIRD_PARTY_NOTICES.txt",
+    "rule": "email",
+    "reason": "Bundled third-party license notices: the bundled libraries' own license texts carry their authors' published contact addresses, which the licenses require us to keep."
+  }
+]

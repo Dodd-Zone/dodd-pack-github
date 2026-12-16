@@ -218,12 +218,13 @@ pnpm build --core "<core-checkout>"
 pnpm pack
 ```
 
-`dist/` is ignored in a development tree. The release step, and only it, commits `dist/`
-(`git add -f dist`), so a release tag installs without a build. Before a release,
+`dist/` is ignored in a development tree but tracked: a pull request that changes `src/` or a bundled
+dependency commits the rebuild (`git add -f dist`), so a release tag installs without a build.
 `node scripts/check-dist.mjs --core "<core-checkout>" --release` must pass: the committed `dist/` has
-exactly the built files and is byte-equal to a fresh build (the release is built against core
-v0.60.0). CI runs it on `release/*` branches and on tags. Without `--release` it only proves the
-build works. `node scripts/contract.selftest.mjs` (with `DODD_CORE_ROOT` and a built `dist/`) runs
+exactly the built files and is byte-equal to a fresh build against the release core (`RELEASE_CORE`
+in `ci.yml`, v0.60.0). CI runs it on every pull request, branch and tag against that core. Against
+other core tags the bundles differ by design, so those runs, and a run without `--release`, only
+prove the build works. `node scripts/contract.selftest.mjs` (with `DODD_CORE_ROOT` and a built `dist/`) runs
 the manifest through the core's pack host and runs both jobs against that core.
 
 The archive includes the compiled provider, installer, CLI commands and module manifests. The build

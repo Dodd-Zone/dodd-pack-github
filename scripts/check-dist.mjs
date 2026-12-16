@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// The release rule for dist/: it is committed only by the release commit, and a tag's tree
-// must carry exactly what its sources build to, because installing a pack runs no build.
+// The rule for dist/: it is tracked, every pull request that changes what it bundles commits the
+// rebuild (git add -f dist), and a tag's tree must carry exactly what its sources build to,
+// because installing a pack runs no build.
 //
 //   node scripts/check-dist.mjs --core <core checkout>              builds into a temporary folder
 //                                                                    and checks the expected files
@@ -8,8 +9,9 @@
 //                                                                    committed and byte-equal to the build
 //
 // Development trees ignore dist/ (it is in .gitignore), so the default mode only proves the
-// build works and produces what dodd.pack.yaml and the modules name. CI runs --release on
-// release/* branches and on tags.
+// build works and produces what dodd.pack.yaml and the modules name. CI runs --release on every
+// pull request, branch and tag, against the release core (RELEASE_CORE in ci.yml): dist/ bundles
+// core code, so a build against another core tag is not byte-equal by design.
 
 import fs from "node:fs";
 import os from "node:os";

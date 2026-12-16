@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Changed:** Supports core 0.61: `host.core` is now `>=0.60.0 <0.62.0` (was `>=0.60.0 <0.61.0`), so the pack stays active on core 0.60.x and 0.61.x. The core files the upstream-watch job loads by path did not change between core 0.60.0 and 0.61. The reader's `detail` field shows in the dashboard's Details fold on core 0.61; on core 0.60 the sentence is shown without it. The contract self-test now expects core 0.60.0, 0.60.99, 0.61.0 and 0.61.99 to activate the pack and core 0.53.0, 0.59.99 and 0.62.0 to hold it.
 - **Changed:** A GitHub failure is one plain sentence that names the source and what to do ("1 of 3 GitHub searches failed, so this list is incomplete. The GitHub CLI is not signed in. Run `gh auth login`."), not the `gh` message with its exit code and environment variable. The tool's own words are kept in a new `detail` field of the reader's result; the review queue page shows them in a Details fold.
 - **Changed:** The Review queue snapshot page uses the dashboard's dark colours and fills its frame at any width (it was a white page with black text), and says "Review requests could not be checked" instead of an empty count when GitHub could not be read. That is said only when the review-requested search failed: when just your pull requests or issues could not be read, the review count stands. A 403 is reported as a refusal (not always a rate limit), and "gh was not found" only when the operating system says so.
 

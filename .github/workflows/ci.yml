@@ -2,11 +2,14 @@ name: CI
 
 # GitHub-hosted runners only. Building and testing the pack needs a Dodd core checkout with its
 # dependencies (scripts/build.mjs bundles core-lib and tasks from it). Each run checks out the
-# core at the tag this release is built and tested against (v0.60.0, the whole of host.core)
-# beside the pack. The core is public: its checkout needs no key.
+# core beside the pack: every tag of host.core in the matrix (v0.60.0 and v0.61.0). The core is
+# public: its checkout needs no key.
 #
-# The contract self-test and the dist check also run on release/* branches and tags with
-# --release: dist/ is committed only by the release commit, and it must equal a fresh build.
+# dist/ is tracked and bundles core code, so it must equal a fresh build against the release core
+# (RELEASE_CORE, the oldest tag of host.core, the one it is built on). On every pull request,
+# branch and tag, the build against that core runs check-dist with --release: a change to src/ or
+# to a bundled dependency must commit the rebuilt dist/ (git add -f dist, because it is ignored).
+# Against the other core tags the bundles differ by design, so they only run the plain check.
 
 on:
   pull_request:
@@ -25,6 +28,10 @@ permissions:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # The core tag dist/ is built on. Keep it equal to the first matrix entry's core-ref.
+  RELEASE_CORE: v0.60.0
 
 jobs:
   # Leak scan with the core's scanner (ops/scripts/leak-scan.mjs): the generic rules (emails,
@@ -71,16 +78,17 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         # 24 (the floor) and 26 (the current release). Node 22 is not supported.
         node: [24, 26]
-        core-ref: [v0.60.0]
+        core-ref: [v0.60.0, v0.61.0]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       DODD_CORE_ROOT: ${{ github.workspace }}/core
       DODD_NO_BROWSER: "1"
-      # Release commits and tags must carry a dist/ equal to a fresh build against the core they
-      # were built on (v0.60.0, the release core). A manual run against another core ref bundles
-      # different core code, so its build is not byte-equal and only the plain check runs there.
-      RELEASE_FLAG: ${{ (startsWith(github.head_ref || github.ref_name, 'release/') || github.ref_type == 'tag') && !inputs.core-ref && '--release' || '' }}
+      # The committed dist/ must equal a fresh build against the release core. A manual run or a
+      # matrix entry against another core ref bundles different core code, so its build is not
+      # byte-equal and only the plain check runs there.
+      CORE_REF: ${{ inputs.core-ref || matrix.core-ref }}
+      CORE_REF_INPUT: ${{ inputs.core-ref }}
     steps:
       - name: No line-ending conversion
         shell: bash
@@ -118,8 +126,9 @@ jobs:
         working-directory: pack
         shell: bash
         run: |
-          # A release commit carries dist/: it must equal a fresh build, so do not overwrite it.
-          if [ -n "$RELEASE_FLAG" ]; then
+          # Against the release core the committed dist/ must equal a fresh build, so do not
+          # overwrite it: a pull request that changes what dist/ bundles commits the rebuild.
+          if [ -z "$CORE_REF_INPUT" ] && [ "$CORE_REF" = "$RELEASE_CORE" ]; then
             node scripts/check-dist.mjs --core ../core --release
           else
             node scripts/build.mjs build --core ../core

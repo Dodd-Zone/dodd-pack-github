@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Security:** Updates the build tool esbuild (a development dependency, never shipped) from 0.28.0 to 0.28.1, which closes two low-severity advisories. The rebuilt `dist/` differs from the old one only in a small error-handling helper the bundler writes; no pack behaviour changes.
+- **Changed:** CI now tests against core 0.60.0 and 0.61.0, and checks on every pull request that the committed `dist/` equals a fresh build against core 0.60.0.
+
 ## 0.3.1 (2026-12-16)
 
 - **Changed:** Supports core 0.61: `host.core` is now `>=0.60.0 <0.62.0` (was `>=0.60.0 <0.61.0`), so the pack stays active on core 0.60.x and 0.61.x. The core files the upstream-watch job loads by path did not change between core 0.60.0 and 0.61. The reader's `detail` field shows in the dashboard's Details fold on core 0.61; on core 0.60 the sentence is shown without it. The contract self-test now expects core 0.60.0, 0.60.99, 0.61.0 and 0.61.99 to activate the pack and core 0.53.0, 0.59.99 and 0.62.0 to hold it.

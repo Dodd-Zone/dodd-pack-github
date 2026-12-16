@@ -10,7 +10,7 @@ Use Node.js 24 or newer, Dodd core 0.60 or 0.61 (`dodd.pack.yaml` declares
 `host.core: ">=0.60.0 <0.62.0"`) and the GitHub CLI. Run `gh auth login` for live results.
 
 Unpack the release archive into a persistent directory such as
-`<org>/packages/dodd-pack-github`, or clone `https://github.com/Dodd-Zone/dodd-pack-github.git` and check out the release tag (`v0.3.0`): the tag
+`<org>/packages/dodd-pack-github`, or clone `https://github.com/Dodd-Zone/dodd-pack-github.git` and check out the release tag (`v0.3.1`): the tag
 carries the built `dist/`. Keep `dist`, `modules` and `dodd.pack.yaml` together.
 From the pack directory, run:
 

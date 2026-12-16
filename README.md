@@ -123,7 +123,7 @@ comments and can be run again.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/pack-dark.png">
-  <img src="docs/assets/pack-light.png" width="100%" alt="GitHub pack: dodd packs install github, the core's gate, then each contribution and where it shows: github-provider (provider) → Inbound GitHub tab and the Today review row; reviews (page) → Review queue page; task-pr-drift (job, off by default) → questions on linked tasks; upstream-watch (job, off by default) → watchlist reports.">
+  <img src="docs/assets/pack-light.png" width="100%" alt="GitHub pack: dodd packs install github --yes, the core's gate, then each contribution and where it shows: github-provider (provider) → Inbound GitHub tab and the Today review row; reviews (page) → Review queue page; task-pr-drift (job, off by default) → questions on linked tasks; upstream-watch (job, off by default) → watchlist reports.">
 </picture>
 
 `dodd.pack.yaml` is a `dodd.pack/1` contract with three modules (`github`, `github-reviews`,

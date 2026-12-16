@@ -71,7 +71,7 @@ jobs:
           fi
 
   checks:
-    name: Checks (${{ matrix.os }}, Node ${{ matrix.node }}, core ${{ matrix.core-ref }})
+    name: Checks (${{ matrix.os }}, Node ${{ matrix.node }}, core ${{ inputs.core-ref || matrix.core-ref }})
     strategy:
       fail-fast: false
       matrix:
@@ -131,7 +131,8 @@ jobs:
           if [ -z "$CORE_REF_INPUT" ] && [ "$CORE_REF" = "$RELEASE_CORE" ]; then
             node scripts/check-dist.mjs --core ../core --release
           else
-            node scripts/build.mjs build --core ../core
+            # check-dist builds into a temporary folder, so the committed dist/ stays as it is for
+            # the contract self-test below (the shipped bundles are what runs against this core).
             node scripts/check-dist.mjs --core ../core
           fi
       - name: Contract self-test

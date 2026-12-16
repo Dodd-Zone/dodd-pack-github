@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **Security:** Updates the build tool esbuild (a development dependency, never shipped) from 0.28.0 to 0.28.1, which closes two low-severity advisories. The rebuilt `dist/` differs from the old one only in a small error-handling helper the bundler writes; no pack behaviour changes.
+- **Security:** Updates yaml from 2.6.1 to 2.9.0 (GHSA-48c2-rrv3-qjmp, moderate: a stack overflow on deeply nested YAML; the parser is bundled into `dist/install.mjs` and `dist/upstream-watch.mjs`, which are rebuilt).
+- **Security:** Updates the build tool esbuild (a development dependency, never shipped) from 0.28.0 to 0.28.1, which closes one low-severity advisory (GHSA-g7r4-m6w7-qqqr, two Dependabot alerts). It writes a different small module helper into the rebuilt `dist/` files.
 - **Changed:** CI now tests against core 0.60.0 and 0.61.0, and checks on every pull request that the committed `dist/` equals a fresh build against core 0.60.0.
 
 ## 0.3.1 (2026-12-16)

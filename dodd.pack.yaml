@@ -13,7 +13,8 @@ requires:
   capabilities: []
 contributions:
   # The Inbound reader and renderer, and the Today attention row (module github). dist/ is
-  # committed by the release commit only: every job and the installer run from it.
+  # tracked: every change to what it bundles commits the rebuild (git add -f dist), CI compares
+  # it to a fresh build on every pull request, and every job and the installer run from it.
   - id: github-provider
     type: provider
     entry: dist/provider.cjs

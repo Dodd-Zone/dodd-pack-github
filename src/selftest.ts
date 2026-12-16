@@ -18,11 +18,15 @@ async function main() {
     if (owner === "unavailable" && query.includes("user-review-requested:")) {
       return spawn(process.execPath, ["-e", "process.exit(1)"]);
     }
+    // "issuesdown": no review requests, and only the issues search fails (a rate limit).
+    if (owner === "issuesdown" && args[0] !== "api") {
+      return spawn(process.execPath, ["-e", "process.stderr.write('API rate limit exceeded'); process.exit(1)"]);
+    }
     const node = { number: 1, repository: { nameWithOwner: owner + "/project" }, title: "<script>Review</script>" };
     // "both": the same pull request is awaiting review and authored by the user.
     // "mixed": one review request, one authored pull request and one assigned issue, all different.
     const authored = owner === "mixed" && query.includes("author:") ? [{ ...node, number: 2 }] : [];
-    const nodes = query.includes("user-review-requested:") || owner === "both" ? [node] : authored;
+    const nodes = owner === "issuesdown" ? [] : query.includes("user-review-requested:") || owner === "both" ? [node] : authored;
     const issues = owner === "mixed" ? [{ number: 3, repository: { nameWithOwner: "mixed/project" }, title: "Assigned issue" }] : [];
     const payload = args[0] === "api" ? { data: { search: { nodes } } } : issues;
     return spawn(process.execPath, ["-e", "process.stdout.write(process.argv[1])", JSON.stringify(payload)]);
@@ -48,7 +52,21 @@ async function main() {
     const otherWorkspace = createGithubReader({ cacheFile: path.join(dir, "other.json") });
     assert.equal(otherWorkspace.cached(diskOwner), null, "instances isolate workspace state");
     const partial = await reader.read("unavailable");
-    assert.match(partial.error ?? "", /1 of 3 GitHub searches failed/);
+    assert.match(partial.error ?? "", /^1 of 3 GitHub searches failed, so this list is incomplete\. GitHub returned an error\.$/);
+    assert.match(partial.detail ?? "", /^graphql review-requested: gh exit 1/, "the tool's own words are kept apart, for a details fold");
+    assert.doesNotMatch(partial.error ?? "", /gh exit|graphql|GH_TOKEN/, "the headline never shows the tool's sentence");
+    const { describeGithubFailure } = await import("./index.ts");
+    assert.match(describeGithubFailure(["graphql author: gh exit 4: To get started with GitHub CLI, please run: gh auth login\nAlternatively, populate the GH_TOKEN environment variable"]), /not signed in\. Run \`gh auth login\`\.$/);
+    assert.match(describeGithubFailure(["search issues: spawn gh ENOENT"]), /gh\) was not found/);
+    assert.match(describeGithubFailure(["search issues: gh exit 1: API rate limit exceeded"]), /limiting searches/);
+    assert.match(describeGithubFailure(["gh timed out"]), /did not answer in time/);
+    // Only the operating system's own "missing" message means gh is absent; a GitHub "not found" does not, and a 403 is not always a limit.
+    assert.equal(describeGithubFailure(["graphql author: gh exit 1: Could not resolve to a Repository: repository not found"]), "GitHub returned an error.");
+    assert.match(describeGithubFailure(["bash: gh: command not found"]), /gh\) was not found/);
+    assert.match(describeGithubFailure(["search issues: 'gh' is not recognized as an internal or external command"]), /gh\) was not found/);
+    assert.match(describeGithubFailure(["graphql author: gh exit 1: HTTP 403: Resource protected by organization SAML enforcement"]), /^GitHub refused the request \(403\)\./);
+    assert.match(describeGithubFailure(["graphql author: gh exit 1: HTTP 403: API rate limit exceeded"]), /limiting searches/);
+    assert.deepEqual(partial.failed, ["reviews"], "which search failed is kept with the error");
     assert.equal(fs.readFileSync(cacheFile, "utf8"), saved, "partial results preserve last complete disk cache");
     // The Inbound contract: a review request is a decision request with one identity per row key.
     const { inboundDecision, inboundItemId } = await import("@dodd/core-lib/inbound-contract");
@@ -99,6 +117,35 @@ async function main() {
     assert.equal(snapshot.summary, "1 pull request awaiting review");
     assert.ok(snapshot.html.includes("&lt;script&gt;Review&lt;/script&gt;"));
     assert.ok(!snapshot.html.includes("<script>Review"));
+    // The page carries the dark app's colours and fills the frame: no white panel, no fixed width.
+    assert.match(snapshot.html, /color-scheme:dark/);
+    assert.match(snapshot.html, /background:#05090a/);
+    assert.doesNotMatch(snapshot.html, /#ddd|[{;]width:\d+px/);
+    // An unreadable source is "could not be checked", never a count of zero, and the raw message sits in a fold.
+    process.exitCode = 0;
+    await refreshGithub(["--workspace", dir, "--owner", "unavailable"]);
+    const unread = JSON.parse(fs.readFileSync(path.join(dir, ".dodd/cache/pack-pages/github-reviews/reviews.json"), "utf8"));
+    assert.equal(unread.summary, "Review requests could not be checked");
+    assert.match(unread.html, /<p>1 of 3 GitHub searches failed, so this list is incomplete\. GitHub returned an error\.<\/p>/);
+    assert.match(unread.html, /<details><summary>Details<\/summary><pre>graphql review-requested: gh exit 1/);
+    // Only the issues search failed: the review requests were read, so zero is a true zero, on the page and in Today.
+    process.exitCode = 0;
+    await refreshGithub(["--workspace", dir, "--owner", "issuesdown"]);
+    const issuesDown = JSON.parse(fs.readFileSync(path.join(dir, ".dodd/cache/pack-pages/github-reviews/reviews.json"), "utf8"));
+    assert.equal(issuesDown.summary, "0 pull requests awaiting review", "a failed issues search does not make review requests unknown");
+    assert.match(issuesDown.html, /<p>Review requests were read in full\. Your assigned issues could not be read\. GitHub is limiting searches right now/);
+    const { createDashboardProvider } = await import("./provider.ts");
+    const provider = createDashboardProvider({ cacheDir: path.join(dir, "attention-cache"), config: {} });
+    const attentionFor = async (owner: string) => {
+      const reader2 = createGithubReader({ cacheFile: path.join(dir, "attention-" + owner + ".json") });
+      return provider.attention("github", await reader2.refresh(owner));
+    };
+    assert.equal(await attentionFor("issuesdown"), null, "no review requests and the review search worked: nothing to say");
+    assert.equal((await attentionFor("unavailable"))?.title, "Review requests could not be checked", "the review search failed: say so");
+    const waiting = [{ type: "pr-review", age_iso: "2026-12-01T00:00:00Z" }];
+    assert.equal(provider.attention("github", { rows: waiting, error: "x", failed: ["issues"] })?.reason, "Review requested", "reviews read, issues not: the list is complete");
+    assert.match(String(provider.attention("github", { rows: waiting, error: "x", failed: ["reviews"] })?.reason), /incomplete/);
+    process.exitCode = 0;
     console.log("GitHub reader owner isolation, shared refresh and disk compatibility passed");
   } finally {
     stub.mock.restore();

@@ -6,11 +6,11 @@ PR drift job flags linked pull requests that have merged or closed.
 
 ## Install a built release
 
-Use Node.js 24 or newer, Dodd core 0.60 (`dodd.pack.yaml` declares
-`host.core: ">=0.60.0 <0.61.0"`) and the GitHub CLI. Run `gh auth login` for live results.
+Use Node.js 24 or newer, Dodd core 0.60 or 0.61 (`dodd.pack.yaml` declares
+`host.core: ">=0.60.0 <0.62.0"`) and the GitHub CLI. Run `gh auth login` for live results.
 
 Unpack the release archive into a persistent directory such as
-`<org>/packages/dodd-pack-github`, or clone `https://github.com/Dodd-Zone/dodd-pack-github.git` and check out the release tag (`v0.3.0`): the tag
+`<org>/packages/dodd-pack-github`, or clone `https://github.com/Dodd-Zone/dodd-pack-github.git` and check out the release tag (`v0.3.1`): the tag
 carries the built `dist/`. Keep `dist`, `modules` and `dodd.pack.yaml` together.
 From the pack directory, run:
 
@@ -47,7 +47,10 @@ node dist/refresh.mjs --workspace "<workspace>" --owner "<github-owner>"
 ```
 
 Omit `--owner` to use `DODD_GH_OWNER` or search all visible repositories. A
-partial refresh exits with status 1 and preserves the last complete cache.
+partial refresh exits with status 1 and preserves the last complete cache. The
+page uses the dashboard's dark colours, says in one sentence what could not be
+read, and keeps the `gh` message in a Details fold. An unread source reads
+"Review requests could not be checked", never zero.
 
 ## Build and test from source
 

@@ -1,14 +1,14 @@
 schema: dodd.pack/1
 id: github
-version: 0.3.0
+version: 0.3.1
 label: GitHub
 description: GitHub review requests, authored pull requests and assigned issues in Dodd's Inbound and Today, a standalone review queue page, a task PR-drift job and an upstream watch job. Reads GitHub through the gh CLI.
 packApi: 1
-# Tested on core 0.60.0. The provider and the PR-drift job are
+# Tested on core 0.60.0 and a core 0.61 development build. The provider and the PR-drift job are
 # bundled with the core code they use; the upstream-watch job loads the core files listed
 # under x-core-internals by path.
 host:
-  core: ">=0.60.0 <0.61.0"
+  core: ">=0.60.0 <0.62.0"
 requires:
   capabilities: []
 contributions:

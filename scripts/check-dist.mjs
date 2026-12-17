@@ -14,6 +14,7 @@
 // core code, so a build against another core tag is not byte-equal by design.
 
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -59,6 +60,12 @@ try {
     const differing = builtFiles.filter((f) => !fs.existsSync(path.join(root, "dist", f))
       || !fs.readFileSync(path.join(root, "dist", f)).equals(fs.readFileSync(path.join(built, f))));
     check("the committed dist/ is byte-equal to a fresh build", differing.length === 0, differing.join(", "));
+    // Just the release-core job hands the producer a digest of the fresh build.
+    if (!failures && process.env.PACK_DIST_OUTPUT) {
+      const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+      const inventory = builtFiles.map((p) => [p, sha(fs.readFileSync(path.join(built, p)))]);
+      fs.appendFileSync(process.env.PACK_DIST_OUTPUT, "dist=" + sha(JSON.stringify(inventory)) + "\n");
+    }
   } else {
     console.log("Development mode: dist/ is not compared. Run with --release on a release commit.");
   }

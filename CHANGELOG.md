@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Added:** The release caller `.github/workflows/pack-release.yml` is active: a manual dispatch rehearses the read-only build, and a stable published release builds, attests and publishes the pack artifact through the Dodd-Zone/.github workflows at one reviewed commit.
+- **Changed:** Candidate CI keeps both released cores and reports the fresh bundle inventory for the pack release pilot.
+
 - **Security:** Updates yaml from 2.6.1 to 2.9.0 (GHSA-48c2-rrv3-qjmp, moderate: a stack overflow on deeply nested YAML; the parser is bundled into `dist/install.mjs` and `dist/upstream-watch.mjs`, which are rebuilt).
 - **Security:** Updates the build tool esbuild (a development dependency, never shipped) from 0.28.0 to 0.28.1, which closes one low-severity advisory (GHSA-g7r4-m6w7-qqqr, two Dependabot alerts). It writes a different small module helper into the rebuilt `dist/` files.
 - **Changed:** CI now tests against core 0.60.0 and 0.61.0, and checks on every pull request that the committed `dist/` equals a fresh build against core 0.60.0.

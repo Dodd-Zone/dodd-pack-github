@@ -243,6 +243,30 @@ not in a public issue. Everyone taking part follows the
 [code of conduct](https://github.com/Dodd-Zone/.github/blob/main/CODE_OF_CONDUCT.md).
 Questions and bugs go to [issues](https://github.com/Dodd-Zone/dodd-pack-github/issues).
 
+## Release rehearsal
+
+CI always tests released core v0.60.0 and v0.61.0. The optional manual
+`core-ref` adds a test leg. A release caller supplies the exact reviewed
+candidate SHA. Only v0.60.0 builds the byte comparison baseline. One Linux
+Node 24 job exports the SHA-256 of the sorted fresh bundle inventory through
+the [matrix output](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idoutputs).
+Every leg runs the existing pack contract against its own core. The current
+range excludes 0.62.0. A failing candidate needs a compatibility review and
+the matching manifest and test changes before release.
+
+[The pilot caller](docs/fixtures/pack-release.yml) is inactive. After review,
+replace every `CORE_COMMIT` with the candidate SHA containing the producer
+and each `WORKFLOW_COMMIT` with the reviewed organization workflow SHA.
+Stage the rendered file in `.github/workflows/pack-release.yml` for a
+separately authorized dry run. Leave the placeholder fixture in docs.
+Manual dispatch has read-only permissions and publishes nothing. The
+[reusable calls](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)
+receive no secrets. Ordinary CI retains its existing denylist checks.
+
+Run `node scripts/pack-release.selftest.mjs` after installing development
+dependencies. The synthetic build checks stale and obsolete committed files.
+The real build, hosted matrix and release remain separate checks.
+
 ## License
 
 MIT. See [LICENSE](LICENSE). Copyright (c) 2026 Dodd contributors.

@@ -12,6 +12,14 @@ name: CI
 # Against the other core tags the bundles differ by design, so they only run the plain check.
 
 on:
+  workflow_call:
+    inputs:
+      candidate:
+        type: string
+        required: true
+    outputs:
+      dist:
+        value: ${{ jobs.checks.outputs.dist }}
   pull_request:
   push:
     branches: [main]
@@ -19,14 +27,14 @@ on:
   workflow_dispatch:
     inputs:
       core-ref:
-        description: "Core branch, tag or commit to test against (default: the matrix)"
+        description: "Additional core branch, tag or commit to test alongside released cores"
         required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -62,8 +70,10 @@ jobs:
         env:
           LEAK_SCAN_DENYLIST: ${{ secrets.LEAK_SCAN_DENYLIST }}
           EVENT_NAME: ${{ github.event_name }}
+          CANDIDATE: ${{ inputs.candidate }}
         run: |
-          if [ "$EVENT_NAME" = "pull_request" ] && [ -z "$LEAK_SCAN_DENYLIST" ]; then
+          # Reusable calls receive no secrets. The ordinary tag and PR scans stay in place.
+          if [ -n "$CANDIDATE" ] || { [ "$EVENT_NAME" = "pull_request" ] && [ -z "$LEAK_SCAN_DENYLIST" ]; }; then
             node core/ops/scripts/leak-scan.mjs --root pack
           else
             node core/ops/scripts/leak-scan.mjs --root pack --require-denylist
@@ -71,24 +81,23 @@ jobs:
           fi
 
   checks:
-    name: Checks (${{ matrix.os }}, Node ${{ matrix.node }}, core ${{ inputs.core-ref || matrix.core-ref }})
+    name: Checks (${{ matrix.os }}, Node ${{ matrix.node }}, core ${{ matrix.core-ref }})
+    outputs:
+      dist: ${{ steps.bundle.outputs.dist }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
         # 24 (the floor) and 26 (the current release). Node 22 is not supported.
         node: [24, 26]
-        core-ref: [v0.60.0, v0.61.0]
+        core-ref: ${{ fromJSON((inputs.candidate || inputs.core-ref) && format('["v0.60.0","v0.61.0",{0}]', toJSON(inputs.candidate || inputs.core-ref)) || '["v0.60.0","v0.61.0"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       DODD_CORE_ROOT: ${{ github.workspace }}/core
       DODD_NO_BROWSER: "1"
-      # The committed dist/ must equal a fresh build against the release core. A manual run or a
-      # matrix entry against another core ref bundles different core code, so its build is not
-      # byte-equal and only the plain check runs there.
-      CORE_REF: ${{ inputs.core-ref || matrix.core-ref }}
-      CORE_REF_INPUT: ${{ inputs.core-ref }}
+      CORE_REF: ${{ matrix.core-ref }}
+      CANDIDATE: ${{ inputs.candidate }}
     steps:
       - name: No line-ending conversion
         shell: bash
@@ -101,9 +110,17 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Dodd-Zone/dodd
-          ref: ${{ inputs.core-ref || matrix.core-ref }}
+          ref: ${{ matrix.core-ref }}
           path: core
           persist-credentials: false
+      - name: Require the exact candidate on a release rehearsal or publication
+        if: inputs.candidate
+        shell: bash
+        run: |
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$CORE_REF" == "$CANDIDATE" ]]; then
+            [[ "$(git -C core rev-parse HEAD)" == "$CANDIDATE" ]]
+          fi
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: core/package.json
@@ -122,13 +139,21 @@ jobs:
       - name: Self-tests
         working-directory: pack
         run: node scripts/build.mjs selftest --core ../core
+      - name: Pilot release fixtures
+        if: matrix.node == 24 && matrix.core-ref == env.RELEASE_CORE
+        working-directory: pack
+        run: node scripts/pack-release.selftest.mjs
       - name: Build dist/ and check it
+        id: bundle
         working-directory: pack
         shell: bash
+        env:
+          PROOF: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 24 && inputs.candidate != '' }}
         run: |
           # Against the release core the committed dist/ must equal a fresh build, so do not
           # overwrite it: a pull request that changes what dist/ bundles commits the rebuild.
-          if [ -z "$CORE_REF_INPUT" ] && [ "$CORE_REF" = "$RELEASE_CORE" ]; then
+          if [ "$CORE_REF" = "$RELEASE_CORE" ]; then
+            if [ "$PROOF" = true ]; then export PACK_DIST_OUTPUT="$GITHUB_OUTPUT"; fi
             node scripts/check-dist.mjs --core ../core --release
           else
             # check-dist builds into a temporary folder, so the committed dist/ stays as it is for

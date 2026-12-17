@@ -249,11 +249,12 @@ Every leg runs the existing pack contract against its own core. The current
 range excludes 0.62.0. A failing candidate needs a compatibility review and
 the matching manifest and test changes before release.
 
-[The pilot caller](docs/fixtures/pack-release.yml) is inactive. After review,
-replace every `CORE_COMMIT` with the candidate SHA containing the producer
-and each `WORKFLOW_COMMIT` with the reviewed organization workflow SHA.
-Stage the rendered file in `.github/workflows/pack-release.yml` for a
-separately authorized dry run. Leave the placeholder fixture in docs.
+The active caller, [.github/workflows/pack-release.yml](.github/workflows/pack-release.yml),
+is [the placeholder fixture](docs/fixtures/pack-release.yml) with every
+`CORE_COMMIT` replaced by the core candidate SHA that contains the producer
+and each `WORKFLOW_COMMIT` by the reviewed Dodd-Zone/.github commit. The
+selftest checks that the two agree. The official pack batch moves the candidate
+for each core minor; keep the fixture's placeholders.
 Manual dispatch has read-only permissions and publishes nothing. The
 [reusable calls](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)
 receive no secrets. Ordinary CI retains its existing denylist checks.

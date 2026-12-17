@@ -27,6 +27,17 @@ assert.match(pilot.jobs.rehearse.uses, /pack-build\.yml@WORKFLOW_COMMIT$/);
 assert.match(pilot.jobs.release.uses, /pack-release\.yml@WORKFLOW_COMMIT$/);
 assert.match(pilot.jobs.release.if, /github.event_name == 'release'/);
 
+// The active caller is the fixture with both placeholders pinned to full SHAs,
+// one workflow commit for both reusable workflows and one core candidate.
+const active = read(".github/workflows/pack-release.yml");
+const pins = active.match(/@([0-9a-f]{40})$/gm) ?? [];
+assert.equal(pins.length, 2);
+assert.equal(new Set(pins).size, 1, "both reusable workflows use the same reviewed commit");
+const candidate = YAML.parse(active).jobs.test.with.candidate;
+assert.match(candidate, /^[0-9a-f]{40}$/);
+assert.equal(active, read("docs/fixtures/pack-release.yml")
+  .replaceAll("WORKFLOW_COMMIT", pins[0].slice(1)).replaceAll("CORE_COMMIT", candidate));
+
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "bundle test "));
 try {
   const output = path.join(root, "proof");

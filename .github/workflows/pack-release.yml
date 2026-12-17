@@ -1,0 +1,33 @@
+name: Pack release
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+permissions: {}
+jobs:
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      candidate: 1fcdf4286fb4da3515275629a685dc5866d03e36
+  rehearse:
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    permissions:
+      contents: read
+    uses: Dodd-Zone/.github/.github/workflows/pack-build.yml@ae65f72926cea1396e61d98818127e7c02f73ffd
+    with:
+      core-sha: 1fcdf4286fb4da3515275629a685dc5866d03e36
+      dist: ${{ needs.test.outputs.dist }}
+  release:
+    if: github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft
+    needs: test
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: Dodd-Zone/.github/.github/workflows/pack-release.yml@ae65f72926cea1396e61d98818127e7c02f73ffd
+    with:
+      core-sha: 1fcdf4286fb4da3515275629a685dc5866d03e36
+      dist: ${{ needs.test.outputs.dist }}

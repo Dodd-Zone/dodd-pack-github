@@ -2,28 +2,16 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-  <img src="docs/assets/banner-light.svg" width="100%" alt="Dōdd GitHub pack: review requests, your pull requests and assigned issues in Inbound and Today. Install with dodd packs install github.">
+  <img src="docs/assets/banner-light.svg" width="100%" alt="Dōdd GitHub pack. See which pull requests and issues need your attention.">
 </picture>
 
 <p>
-  <a href="https://github.com/Dodd-Zone/dodd"><b>Dōdd core</b></a> ·
-  <a href="#install"><b>Install</b></a> ·
+  <a href="https://dodd.zone/"><b>Website</b></a> ·
+  <a href="#install"><b>Setup</b></a> ·
   <a href="https://github.com/Dodd-Zone/dodd/blob/main/docs/modules-and-packs.md"><b>Docs</b></a> ·
   <a href="https://github.com/Dodd-Zone/dodd-pack-github/tags"><b>Releases</b></a> ·
-  <a href="CHANGELOG.md"><b>Changelog</b></a> ·
-  <a href="https://dodd.zone"><b>Website</b></a>
+  <a href="CHANGELOG.md"><b>Changelog</b></a>
 </p>
-
-<a href="https://github.com/Dodd-Zone/dodd-pack-github/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/Dodd-Zone/dodd-pack-github/ci.yml?branch=main&style=flat-square&label=ci"></a>
-<a href="https://github.com/Dodd-Zone/dodd-pack-github/tags"><img alt="Latest release tag" src="https://img.shields.io/github/v/tag/Dodd-Zone/dodd-pack-github?sort=semver&style=flat-square&label=release"></a>
-<a href="dodd.pack.yaml"><img alt="Supports Dōdd core 0.60 and 0.61" src="https://img.shields.io/badge/core-%3E%3D0.60%20%3C0.62-5f6b69?style=flat-square"></a><!-- core range = host.core in dodd.pack.yaml: update this badge with the range -->
-<a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/Dodd-Zone/dodd-pack-github?style=flat-square"></a>
-
-<br><br>
-
-<img src="docs/assets/screens/inbound.jpg" width="100%" alt="The Inbound page's GitHub tab with sample data: review requests, your own pull requests and assigned issues grouped by repository, with CI state, review state, age and an Archive in Dōdd button on each row.">
-
-<sub>Inbound › GitHub, with sample data.</sub>
 
 </div>
 
@@ -74,14 +62,22 @@ GitHub through the `gh` CLI.
 </tr>
 </table>
 
+<div align="center">
+
+<img src="docs/assets/screens/inbound.jpg" width="100%" alt="The Inbound page's GitHub tab with sample data: review requests, your own pull requests and assigned issues grouped by repository, with CI state, review state, age and an Archive in Dōdd button on each row.">
+
+<sub>Inbound › GitHub, with sample data.</sub>
+
+</div>
+
 ## Install
 
 > [!IMPORTANT]
-> You need Node.js 24 or newer, a Dōdd core in `>=0.60.0 <0.62.0` (`host.core` in
-> [`dodd.pack.yaml`](dodd.pack.yaml)) and the GitHub CLI. Run `gh auth login` for live results.
+> You need Node.js 24 or newer, Git, a core compatible with `host.core` in
+> [`dodd.pack.yaml`](dodd.pack.yaml), and the GitHub CLI. Run `gh auth login` for live results.
 
-Pick it when `setup` offers the catalog packs (`--packs github`), or add it later. With the dashboard
-stopped:
+Choose GitHub during setup (or pass `--packs github`). To add it later in a versions-layout
+install, stop the dashboard and run:
 
 ```bash
 dodd packs install github         # shows what it would install; changes nothing
@@ -98,8 +94,7 @@ Add the line it prints to `moduleRoots` in the workspace's `dodd.config.yaml`
 <br>
 
 Unpack the release archive into a persistent directory such as `<org>/packages/dodd-pack-github`,
-or clone `https://github.com/Dodd-Zone/dodd-pack-github.git` and check out the release tag
-(`v0.3.1`): the tag carries the built `dist/`. Keep `dist`, `modules` and `dodd.pack.yaml` together.
+or clone `https://github.com/Dodd-Zone/dodd-pack-github.git` and check out a [release tag](https://github.com/Dodd-Zone/dodd-pack-github/tags) compatible with your core: the tag carries the built `dist/`. Keep `dist`, `modules` and `dodd.pack.yaml` together.
 From the pack directory, run:
 
 ```sh

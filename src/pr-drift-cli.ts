@@ -11,11 +11,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ghEnvFor } from "@dodd/core-lib/gh-accounts";
-import { aliasLegacyEnv, stateDirOf } from "@dodd/core-lib/legacy-names";
+import { stateDirOf } from "@dodd/core-lib/legacy-names";
 import { openTaskStore } from "@dodd/tasks";
 import { checkPrDrift, PR_DRIFT_JOB, type PrLookup } from "./pr-drift.ts";
 
-aliasLegacyEnv();
 const env = process.env;
 const dryRun = process.argv.includes("--dry-run");
 const root = (env.DODD_WORKSPACE_ROOT || env.DODD_HOME || "").trim();

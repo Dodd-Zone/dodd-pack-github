@@ -246,8 +246,9 @@ candidate SHA. Only v0.60.0 builds the byte comparison baseline. One Linux
 Node 24 job exports the SHA-256 of the sorted fresh bundle inventory through
 the [matrix output](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idoutputs).
 Every leg runs the existing pack contract against its own core. The current
-range excludes 0.62.0. A failing candidate needs a compatibility review and
-the matching manifest and test changes before release.
+range includes 0.62.x and 0.63.x and excludes 0.64.0. A failing candidate
+needs a compatibility review and the matching manifest and test changes
+before release.
 
 The active caller, [.github/workflows/pack-release.yml](.github/workflows/pack-release.yml),
 is [the placeholder fixture](docs/fixtures/pack-release.yml) with every

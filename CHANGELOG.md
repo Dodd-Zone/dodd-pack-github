@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Changed:** The pack now supports core 0.62.x and 0.63.x. The supported range is `>=0.60.0 <0.64.0`. The contract test checks both new minor versions and verifies that core 0.64.0 holds the pack.
+
 - **Added:** The release caller `.github/workflows/pack-release.yml` is active: a manual dispatch rehearses the read-only build, and a stable published release builds, attests and publishes the pack artifact through the Dodd-Zone/.github workflows at one reviewed commit.
 - **Changed:** Candidate CI keeps both released cores and reports the fresh bundle inventory for the pack release pilot.
 

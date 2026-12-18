@@ -62,7 +62,11 @@ try {
     ["0.60.99", true],
     ["0.61.0", true],
     ["0.61.99", true],
-    ["0.62.0", false],
+    ["0.62.0", true],
+    ["0.62.99", true],
+    ["0.63.0", true],
+    ["0.63.99", true],
+    ["0.64.0", false],
   ]) {
     const candidate = packGate(version).decisions?.[0]?.folder;
     const compatible = candidate?.state === "active" && !candidate.held;

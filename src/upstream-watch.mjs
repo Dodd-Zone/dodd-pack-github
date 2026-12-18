@@ -58,7 +58,7 @@ const fromCore = relative => import(pathToFileURL(path.join(REPO_ROOT, relative)
 const { ghEnvFor } = await fromCore('packages/core-lib/src/gh-accounts.mjs');
 const { isMainModule } = await fromCore('packages/core-lib/src/is-main.mjs');
 const { resolveWorkspace } = await fromCore('ops/scripts/lib/workspace.mjs');
-const { aliasLegacyEnv, configFileOf } = await fromCore('ops/scripts/lib/legacy-names.mjs');
+const { configFileOf } = await fromCore('ops/scripts/lib/legacy-names.mjs');
 
 // The watchlist is workspace data (which repos to watch), not part of the core
 // module: its path is the module config `watchlist`, relative to the workspace
@@ -67,8 +67,7 @@ const { aliasLegacyEnv, configFileOf } = await fromCore('ops/scripts/lib/legacy-
 // folder is tried.
 const JOB_DIR = process.env.DODD_JOB_DIR || path.join(PACK, 'modules', 'upstream-watch', 'jobs', 'upstream-watch');
 let WATCHLIST_PATH; // resolved in watchlistPath() once YAML is available
-aliasLegacyEnv(); // pre-rename JARVIS_* names still work (core 0.2.0)
-const WS = resolveWorkspace(REPO_ROOT, { ...process.env, DODD_HOME: process.env.DODD_WORKSPACE_ROOT || process.env.DODD_HOME || process.env.JARVIS_HOME });
+const WS = resolveWorkspace(REPO_ROOT, { ...process.env, DODD_HOME: process.env.DODD_WORKSPACE_ROOT || process.env.DODD_HOME });
 const CACHE_DIR = path.join(WS.cacheDir, 'upstream');
 const STATE_PATH = path.join(CACHE_DIR, 'state.json');
 const DRIFT_PATH = path.join(CACHE_DIR, 'drift.json');

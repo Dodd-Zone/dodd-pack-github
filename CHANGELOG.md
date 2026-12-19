@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.3.3 (2026-12-19)
+
+- **Changed:** Support Dodd 0.64.x — host.core is >=0.60.0 <0.65.0. The minimum core version is unchanged.
+
+### Upgrade notes
+
+None.
+
 ## 0.3.2 (2026-12-18)
 
 - **Fixed:** The PR drift and upstream watch jobs no longer call the retired core environment helper. For manual runs, use `DODD_*` variables. The jobs no longer copy `JARVIS_*` settings into the environment.

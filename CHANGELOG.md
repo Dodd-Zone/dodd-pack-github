@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.3.3 (2026-12-19)
+
+- **Changed:** Support Dodd 0.64.x — host.core is >=0.60.0 <0.65.0. The minimum core version is unchanged.
+
+### Upgrade notes
+
+None.
+
+## 0.3.2 (2026-12-18)
+
 - **Fixed:** The PR drift and upstream watch jobs no longer call the retired core environment helper. For manual runs, use `DODD_*` variables. The jobs no longer copy `JARVIS_*` settings into the environment.
 - **Changed:** The pack now supports core 0.62.x and 0.63.x. The supported range is `>=0.60.0 <0.64.0`. The contract test checks both new minor versions and verifies that core 0.64.0 holds the pack.
 
@@ -11,6 +21,11 @@
 - **Security:** Updates yaml from 2.6.1 to 2.9.0 (GHSA-48c2-rrv3-qjmp, moderate: a stack overflow on deeply nested YAML; the parser is bundled into `dist/install.mjs` and `dist/upstream-watch.mjs`, which are rebuilt).
 - **Security:** Updates the build tool esbuild (a development dependency, never shipped) from 0.28.0 to 0.28.1, which closes one low-severity advisory (GHSA-g7r4-m6w7-qqqr, two Dependabot alerts). It writes a different small module helper into the rebuilt `dist/` files.
 - **Changed:** CI now tests against core 0.60.0 and 0.61.0, and checks on every pull request that the committed `dist/` equals a fresh build against core 0.60.0.
+
+### Upgrade notes
+
+- **Before:** Replace any `JARVIS_*` variables in manual job invocations with their `DODD_*` equivalents. If the workspace uses `dodd.packs.lock.json`, back it up and refresh the GitHub entry to 0.3.2 and its new installed artifact identity.
+- **Verify:** Open `/inbound?tab=github` and check that System > Jobs lists `task-pr-drift` and `upstream-watch`.
 
 ## 0.3.1 (2026-12-16)
 

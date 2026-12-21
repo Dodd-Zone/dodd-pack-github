@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       core-ref:
-        description: "Additional core branch, tag or commit to test alongside released cores"
+        description: "Additional core release tag to test alongside released cores, like v0.64.0"
         required: false
 
 permissions:
@@ -106,11 +106,24 @@ jobs:
         with:
           path: pack
           persist-credentials: false
+      # A manual run adds a released core only: a tag vX.Y.Z, checked out as refs/tags/<tag>. A branch,
+      # pull request ref or commit could carry code nobody reviewed, and this job runs the core's code.
+      # (A release's candidate comes from pack-release.yml, where it is a pinned, reviewed SHA.)
+      - name: core-ref is a release tag
+        if: inputs.core-ref
+        shell: bash
+        env:
+          CORE_REF_INPUT: ${{ inputs.core-ref }}
+        run: |
+          if [[ ! "$CORE_REF_INPUT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::core-ref must be a core release tag like v0.64.0"
+            exit 1
+          fi
       - name: Core checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: Dodd-Zone/dodd
-          ref: ${{ matrix.core-ref }}
+          ref: ${{ (inputs.core-ref && matrix.core-ref == inputs.core-ref) && format('refs/tags/{0}', matrix.core-ref) || matrix.core-ref }}
           path: core
           persist-credentials: false
       - name: Require the exact candidate on a release rehearsal or publication

@@ -2,7 +2,7 @@ name: github
 dashboardProvider:
   version: 1
   entry: ../../dist/provider.cjs
-description: GitHub pull requests and issues waiting on you, read live through the gh CLI (needs `gh auth login`); the task-pr-drift job (node, free, off by default) asks in Needs you about open tasks whose PR is merged or closed.
+description: GitHub pull requests and issues waiting on you, read live through the gh CLI (needs `gh auth login`); the task-pr-drift job (node, free, off by default) asks in Review about open tasks whose PR is merged or closed.
 config:
   owner: { description: "GitHub owner (org or user) the Inbound searches are scoped to; DODD_GH_OWNER overrides; unset = every repo you can see" }
 contributes:

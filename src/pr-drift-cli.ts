@@ -1,4 +1,4 @@
-// task-pr-drift: ask in Needs you about open tasks whose pull request is merged
+// task-pr-drift: ask (in Review; in Needs you before Dodd 0.66.0) about open tasks whose pull request is merged
 // or closed (pr-drift.ts). Run by the scheduler (modules/github/jobs/task-pr-drift,
 // DODD_WORKSPACE_ROOT set), or by hand from the installed pack:
 //

@@ -115,34 +115,15 @@ comments and can be run again.
 
 ## How it plugs in
 
-<img src="docs/assets/pack-dark.png" width="100%" alt="GitHub pack: dodd packs install github --yes, the core's gate, then each contribution and where it shows: github-provider (provider) → Inbound GitHub tab and the review row in the brief; reviews (page) → Review queue page; task-pr-drift (job, off by default) → questions on linked tasks; upstream-watch (job, off by default) → watchlist reports.">
+<img src="docs/assets/pack-dark.png" width="100%" alt="GitHub pack: dodd packs install github --yes, the core's gate, then each contribution and where it shows: github-provider (provider) → Inbound GitHub tab and the review row in the brief; task-pr-drift (job, off by default) → questions on linked tasks; upstream-watch (job, off by default) → watchlist reports.">
 
-`dodd.pack.yaml` is a `dodd.pack/1` contract with three modules (`github`, `github-reviews`,
-`upstream-watch`) and four contributions: the `github-provider` provider (`dist/`), the `reviews`
-page, and the `task-pr-drift` and `upstream-watch` jobs. The Inbound source and the attention row
+`dodd.pack.yaml` is a `dodd.pack/1` contract with two modules (`github`, `upstream-watch`) and
+three contributions: the `github-provider` provider (`dist/`) and the `task-pr-drift` and
+`upstream-watch` jobs. The Inbound source and the attention row
 of the brief load with the `github` module. The provider and the PR-drift job are bundled with the core code
 they use; the `upstream-watch` job loads four core files by path (`x-core-internals`).
 
 ## Reference
-
-<details>
-<summary><b>Refresh the standalone review page</b></summary>
-
-<br>
-
-The optional `github-reviews` module uses a read-only snapshot. Run the following from the installed
-pack directory:
-
-```sh
-node dist/refresh.mjs --workspace "<workspace>" --owner "<github-owner>"
-```
-
-Omit `--owner` to use `DODD_GH_OWNER` or search all visible repositories. A partial refresh exits
-with status 1 and preserves the last complete cache. The page uses the dashboard's dark colours, says
-in one sentence what could not be read, and keeps the `gh` message in a Details fold. An unread
-source reads "Review requests could not be checked", never zero.
-
-</details>
 
 <details>
 <summary><b>JavaScript API</b></summary>
@@ -241,8 +222,8 @@ CI always tests released core v0.60.0 and v0.61.0. The optional manual
 candidate SHA. Only v0.60.0 builds the byte comparison baseline. One Linux
 Node 24 job exports the SHA-256 of the sorted fresh bundle inventory through
 the [matrix output](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idoutputs).
-Every leg runs the existing pack contract against its own core. The current
-range includes 0.62.x and 0.63.x and excludes 0.64.0. A failing candidate
+Every leg runs the existing pack contract against its own core. The supported
+range is `host.core` in [`dodd.pack.yaml`](dodd.pack.yaml). A failing candidate
 needs a compatibility review and the matching manifest and test changes
 before release.
 

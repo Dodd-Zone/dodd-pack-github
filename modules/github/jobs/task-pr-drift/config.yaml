@@ -11,7 +11,7 @@ description: >
 platform: local
 frequency: daily
 time: "09:15"
-timezone: Asia/Yerevan
+timezone: UTC
 created: 2026-11-06
 
 display:
@@ -31,7 +31,8 @@ allowedTools: []
 model: none
 timeoutMin: 5
 # Off by default (switch it on in System > Jobs): free, but one gh call per
-# distinct linked PR, and it raises reconciliation questions in Needs you.
+# distinct linked PR, and its questions wait in Review
+# (in Needs you before Dodd 0.66.0).
 enabled: false
 ingestsExternalContent: false
 managedBy: jobs

@@ -46,13 +46,13 @@ try {
   const opts = { cwd: root, env, windowsHide: true, encoding: "utf8" };
   const git = (...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture", ...args], opts);
   const write = (p, content) => fs.writeFileSync(path.join(root, p), content);
-  for (const p of ["scripts", "dist", "modules/github", "modules/github-reviews", "modules/upstream-watch"]) {
+  for (const p of ["scripts", "dist", "modules/github", "modules/upstream-watch"]) {
     fs.mkdirSync(path.join(root, p), { recursive: true });
   }
   write("scripts/check-dist.mjs", read("scripts/check-dist.mjs"));
   write("dodd.pack.yaml", "entry: dist/provider.cjs\n");
   const files = ["THIRD_PARTY_NOTICES.txt", "index.mjs", "install.mjs", "pr-drift-cli.mjs",
-    "pr-drift.mjs", "provider.cjs", "refresh.mjs", "upstream-watch.mjs"];
+    "pr-drift.mjs", "provider.cjs", "upstream-watch.mjs"];
   write("scripts/build.mjs", [
     "import fs from 'node:fs';",
     "const out = process.argv.at(-1);",

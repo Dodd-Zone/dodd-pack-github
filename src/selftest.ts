@@ -111,41 +111,17 @@ async function main() {
     assert.ok(installed.includes("# preserve this comment"));
     assert.equal(installGithub(dir, packageRoot), false, "installation is idempotent");
     assert.equal(fs.readFileSync(config, "utf8"), installed);
-    const { refreshGithub } = await import("./refresh.ts");
-    await refreshGithub(["--workspace", dir, "--owner", "alpha"]);
-    const snapshot = JSON.parse(fs.readFileSync(path.join(dir, ".dodd/cache/pack-pages/github-reviews/reviews.json"), "utf8"));
-    assert.equal(snapshot.summary, "1 pull request awaiting review");
-    assert.ok(snapshot.html.includes("&lt;script&gt;Review&lt;/script&gt;"));
-    assert.ok(!snapshot.html.includes("<script>Review"));
-    // The page carries the dark app's colours and fills the frame: no white panel, no fixed width.
-    assert.match(snapshot.html, /color-scheme:dark/);
-    assert.match(snapshot.html, /background:#05090a/);
-    assert.doesNotMatch(snapshot.html, /#ddd|[{;]width:\d+px/);
-    // An unreadable source is "could not be checked", never a count of zero, and the raw message sits in a fold.
-    process.exitCode = 0;
-    await refreshGithub(["--workspace", dir, "--owner", "unavailable"]);
-    const unread = JSON.parse(fs.readFileSync(path.join(dir, ".dodd/cache/pack-pages/github-reviews/reviews.json"), "utf8"));
-    assert.equal(unread.summary, "Review requests could not be checked");
-    assert.match(unread.html, /<p>1 of 3 GitHub searches failed, so this list is incomplete\. GitHub returned an error\.<\/p>/);
-    assert.match(unread.html, /<details><summary>Details<\/summary><pre>graphql review-requested: gh exit 1/);
-    // Only the issues search failed: the review requests were read, so zero is a true zero, on the page and in Today.
-    process.exitCode = 0;
-    await refreshGithub(["--workspace", dir, "--owner", "issuesdown"]);
-    const issuesDown = JSON.parse(fs.readFileSync(path.join(dir, ".dodd/cache/pack-pages/github-reviews/reviews.json"), "utf8"));
-    assert.equal(issuesDown.summary, "0 pull requests awaiting review", "a failed issues search does not make review requests unknown");
-    assert.match(issuesDown.html, /<p>Review requests were read in full\. Your assigned issues could not be read\. GitHub is limiting searches right now/);
     const { createDashboardProvider } = await import("./provider.ts");
     const provider = createDashboardProvider({ cacheDir: path.join(dir, "attention-cache"), config: {} });
     const attentionFor = async (owner: string) => {
       const reader2 = createGithubReader({ cacheFile: path.join(dir, "attention-" + owner + ".json") });
       return provider.attention("github", await reader2.refresh(owner));
     };
-    assert.equal(await attentionFor("issuesdown"), null, "no review requests and the review search worked: nothing to say");
+    assert.equal(await attentionFor("issuesdown"), null, "only the issues search failed: the review requests were read, so zero is a true zero and there is nothing to say");
     assert.equal((await attentionFor("unavailable"))?.title, "Review requests could not be checked", "the review search failed: say so");
     const waiting = [{ type: "pr-review", age_iso: "2026-12-01T00:00:00Z" }];
     assert.equal(provider.attention("github", { rows: waiting, error: "x", failed: ["issues"] })?.reason, "Review requested", "reviews read, issues not: the list is complete");
     assert.match(String(provider.attention("github", { rows: waiting, error: "x", failed: ["reviews"] })?.reason), /incomplete/);
-    process.exitCode = 0;
     console.log("GitHub reader owner isolation, shared refresh and disk compatibility passed");
   } finally {
     stub.mock.restore();

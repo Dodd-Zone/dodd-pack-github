@@ -12,6 +12,6 @@ summary: "The page Review queue is gone: review requests are in Inbound and Revi
 ## Upgrade steps
 
 - **Before:** Only for a copy of the GitHub pack that was unpacked by hand: delete `modules/github-reviews` and `dist/refresh.mjs` in its folder, then run `dodd packs install github`, or unpack the new release into an empty folder. Without that the command refuses, because the new release has one module less, and nothing is replaced.
-- **After:** Where `task-pr-drift` or `upstream-watch` is on without a time zone of its own, its schedule is read in UTC: `task-pr-drift` then runs at 09:15 UTC. Set another time in System > Jobs if you want one.
+- **After:** Both jobs now read their schedule in UTC. Where `task-pr-drift` is on without a schedule of its own, it runs at 09:15 UTC, four hours later than before. A schedule of your own that has no `timezone` beside its `cron` in `dodd.config.yaml` (Dodd before 0.65 saved none) also moves by four hours, for `upstream-watch` too. From Dodd 0.65.0 on, set the time and its zone again in System > Jobs; before that, write the schedule in UTC.
 - **Optional:** Take the `github-reviews` entry out of `modules` in `dodd.config.yaml`, if there is one. It does nothing any more. The file `.dodd/cache/pack-pages/github-reviews/reviews.json` can be deleted.
 - **Optional:** Delete a scheduled call of `dist/refresh.mjs` that you made yourself: the file is gone. Dodd reads GitHub on its own when it shows the list.

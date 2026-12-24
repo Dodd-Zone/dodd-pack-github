@@ -4,7 +4,7 @@ version: 0.3.5
 label: GitHub
 description: GitHub review requests, authored pull requests and assigned issues in Dodd's Inbound and brief, a task PR-drift job and an upstream watch job. Reads GitHub through the gh CLI.
 packApi: 1
-# Tested on core 0.60.0, a core 0.61 development build and 0.63.0. The provider and the PR-drift job are
+# Tested on core 0.60.0, 0.61.0, 0.63.0 and 0.66.0. The provider and the PR-drift job are
 # bundled with the core code they use; the upstream-watch job loads the core files listed
 # under x-core-internals by path.
 host:

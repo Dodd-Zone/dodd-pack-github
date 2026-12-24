@@ -10,7 +10,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/ci.yml
     with:
-      candidate: e4b36248971dc50f2d2f00c32f8ee502c45f5db1
+      candidate: ab81c3eab666fe7e9297fc0b117b0ee3af6cfc19
   rehearse:
     if: github.event_name == 'workflow_dispatch'
     needs: test
@@ -18,7 +18,7 @@ jobs:
       contents: read
     uses: Dodd-Zone/.github/.github/workflows/pack-build.yml@ae65f72926cea1396e61d98818127e7c02f73ffd
     with:
-      core-sha: e4b36248971dc50f2d2f00c32f8ee502c45f5db1
+      core-sha: ab81c3eab666fe7e9297fc0b117b0ee3af6cfc19
       dist: ${{ needs.test.outputs.dist }}
   release:
     if: github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft
@@ -29,5 +29,5 @@ jobs:
       attestations: write
     uses: Dodd-Zone/.github/.github/workflows/pack-release.yml@ae65f72926cea1396e61d98818127e7c02f73ffd
     with:
-      core-sha: e4b36248971dc50f2d2f00c32f8ee502c45f5db1
+      core-sha: ab81c3eab666fe7e9297fc0b117b0ee3af6cfc19
       dist: ${{ needs.test.outputs.dist }}

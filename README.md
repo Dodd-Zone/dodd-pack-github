@@ -16,8 +16,7 @@
 </div>
 
 An optional pack for [Dōdd](https://github.com/Dodd-Zone/dodd). It adds GitHub review requests,
-your authored pull requests and assigned issues to Dōdd: the GitHub Inbound tab and the Today review
-summary. Its optional PR drift job flags linked pull requests that have merged or closed. It reads
+your authored pull requests and assigned issues to Dōdd: the GitHub Inbound tab, Review and Dōdd's brief. Its optional PR drift job flags linked pull requests that have merged or closed. It reads
 GitHub through the `gh` CLI.
 
 **Contents:** [What you get](#what-you-get) · [Install](#install) · [How it plugs in](#how-it-plugs-in) ·
@@ -35,7 +34,7 @@ GitHub through the `gh` CLI.
 <td width="33%" valign="top">
 <img src="docs/assets/icons/eye.svg" width="40" alt=""><br>
 <b>Reviews as decisions</b><br>
-<sub>A review request addressed to you also shows in Review and in the Today attention row.</sub>
+<sub>A review request addressed to you also shows in Review and in Dōdd's brief.</sub>
 </td>
 <td width="33%" valign="top">
 <img src="docs/assets/icons/pr.svg" width="40" alt=""><br>
@@ -116,12 +115,12 @@ comments and can be run again.
 
 ## How it plugs in
 
-<img src="docs/assets/pack-dark.png" width="100%" alt="GitHub pack: dodd packs install github --yes, the core's gate, then each contribution and where it shows: github-provider (provider) → Inbound GitHub tab and the Today review row; reviews (page) → Review queue page; task-pr-drift (job, off by default) → questions on linked tasks; upstream-watch (job, off by default) → watchlist reports.">
+<img src="docs/assets/pack-dark.png" width="100%" alt="GitHub pack: dodd packs install github --yes, the core's gate, then each contribution and where it shows: github-provider (provider) → Inbound GitHub tab and the review row in the brief; reviews (page) → Review queue page; task-pr-drift (job, off by default) → questions on linked tasks; upstream-watch (job, off by default) → watchlist reports.">
 
 `dodd.pack.yaml` is a `dodd.pack/1` contract with three modules (`github`, `github-reviews`,
 `upstream-watch`) and four contributions: the `github-provider` provider (`dist/`), the `reviews`
-page, and the `task-pr-drift` and `upstream-watch` jobs. The Inbound source and the Today attention
-row load with the `github` module. The provider and the PR-drift job are bundled with the core code
+page, and the `task-pr-drift` and `upstream-watch` jobs. The Inbound source and the attention row
+of the brief load with the `github` module. The provider and the PR-drift job are bundled with the core code
 they use; the `upstream-watch` job loads four core files by path (`x-core-internals`).
 
 ## Reference

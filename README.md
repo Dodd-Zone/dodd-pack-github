@@ -94,6 +94,7 @@ Add the line it prints to `moduleRoots` in the workspace's `dodd.config.yaml`
 
 Unpack the release archive into a persistent directory such as `<org>/packages/dodd-pack-github`,
 or clone `https://github.com/Dodd-Zone/dodd-pack-github.git` and check out a [release tag](https://github.com/Dodd-Zone/dodd-pack-github/tags) compatible with your core: the tag carries the built `dist/`. Keep `dist`, `modules` and `dodd.pack.yaml` together.
+For an update, unpack into an empty directory, so that nothing of the old release stays behind.
 From the pack directory, run:
 
 ```sh

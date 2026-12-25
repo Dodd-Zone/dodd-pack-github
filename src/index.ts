@@ -6,6 +6,8 @@ const GH_TIMEOUT_MS = 15_000;
 const GH_CACHE_MS = 60_000;
 /** Pages of 50 pull requests read per search. */
 const GH_MAX_PAGES = 10;
+/** Rows read per search. One more is asked of the issue search, to know when it was cut off. */
+const GH_MAX_ROWS = GH_MAX_PAGES * 50;
 /** A personal review request is an explicit request for the owner's decision (Dodd's Inbound contract). */
 const REVIEW_DECISION = { kind: "review-request", label: "Review requested" } as const;
 export interface GithubRow {
@@ -75,6 +77,8 @@ export function describeGithubFailure(messages: string[]): string {
   // A 403 is not always a limit: an organization's SAML single sign-on, or a token without the scope, refuse too.
   if (/\b403\b|forbidden|SAML/i.test(raw)) return "GitHub refused the request (403). Your account may need access to this organization.";
   if (/timed out/i.test(raw)) return "GitHub did not answer in time.";
+  const limit = raw.match(/more than (\d+) results/)?.[1];
+  if (limit) return `There are more than ${limit} results; the first ${limit} are shown.`;
   return "GitHub returned an error.";
 }
 
@@ -141,14 +145,15 @@ export function createGithubReader(options: GithubReaderOptions) {
     const args = ["api", "graphql", "-f", `query=${GH_PR_QUERY}`, "-f", `q=is:pr is:open archived:false ${search}${scope}`];
     const found: unknown[] = [];
     let after = "";
+    let failure: Error | null = null;
     for (let n = 0; n < GH_MAX_PAGES; n++) {
       let page: SearchPage;
-      let failure: Error | null = null;
       try {
         page = pageOf(await runGh(after ? [...args, "-f", `after=${after}`] : args));
       } catch (err) {
-        // gh exits 1 for a partial answer too: one organization that wants a single sign-on must not hide the others.
-        failure = err as Error;
+        // gh exits 1 for a partial answer too: one organization that wants a single sign-on must not hide the others,
+        // nor the pages after this one. A page without any answer has no next page, so it ends the search.
+        failure ??= err as Error;
         try {
           page = pageOf(JSON.parse((err as { stdout?: string }).stdout || "null"));
         } catch {
@@ -156,11 +161,13 @@ export function createGithubReader(options: GithubReaderOptions) {
         }
       }
       found.push(...(page.nodes ?? []).filter(Boolean)); // null: a result this account may not see
-      if (failure) throw Object.assign(failure, { partial: found });
-      if (!page.pageInfo?.hasNextPage || !page.pageInfo.endCursor) return found;
+      if (!page.pageInfo?.hasNextPage || !page.pageInfo.endCursor) {
+        if (failure) throw Object.assign(failure, { partial: found });
+        return found;
+      }
       after = page.pageInfo.endCursor;
     }
-    throw Object.assign(new Error(`more than ${GH_MAX_PAGES * 50} results`), { partial: found });
+    throw Object.assign(failure ?? new Error(`more than ${GH_MAX_ROWS} results`), { partial: found });
   }
 
   async function fetchGithub(owner: string | null): Promise<{ rows: GithubRow[]; failures: string[]; failed: GithubSearch[] }> {
@@ -169,7 +176,7 @@ export function createGithubReader(options: GithubReaderOptions) {
 
     // Reviews are searched with user-review-requested:@me, because review-requested:@me
     // also matches every pull request a team of the user was asked about.
-    const issueQuery = ["search", "issues", "--assignee", "@me", "--state", "open", "--limit", "500", "--json", issueFields.join(",")];
+    const issueQuery = ["search", "issues", "--assignee", "@me", "--state", "open", "--limit", String(GH_MAX_ROWS + 1), "--json", issueFields.join(",")];
     if (owner) issueQuery.push("--owner", owner);
 
     // A failed search (most often GitHub's rate limit) is reported with the rows that did
@@ -186,7 +193,10 @@ export function createGithubReader(options: GithubReaderOptions) {
     const [reviewRequested, authored, issues] = await Promise.all([
       guard("reviews", "graphql review-requested", ghPullRequests("user-review-requested:@me", owner)),
       guard("mine", "graphql author", ghPullRequests("author:@me", owner)),
-      guard("issues", "search issues", runGh(issueQuery)),
+      guard("issues", "search issues", runGh(issueQuery).then((found) => {
+        if (asArray(found).length <= GH_MAX_ROWS) return found;
+        throw Object.assign(new Error(`more than ${GH_MAX_ROWS} results`), { partial: asArray(found).slice(0, GH_MAX_ROWS) });
+      })),
     ]);
 
     const rows: GithubRow[] = [];

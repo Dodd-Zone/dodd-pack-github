@@ -22,7 +22,17 @@ async function main() {
     if ((owner === "issuesdown" || owner === "ssoall") && args[0] !== "api") {
       return spawn(process.execPath, ["-e", "process.stderr.write('API rate limit exceeded'); process.exit(1)"]);
     }
-    if (args[0] === "search") assert.equal(args[args.indexOf("--limit") + 1], "500", "more than 50 assigned issues are read");
+    if (args[0] === "search") assert.equal(args[args.indexOf("--limit") + 1], "501", "one more than the 500 that are shown, to know when the list was cut off");
+    if (owner === "manyissues" && args[0] === "search") {
+      return spawn(process.execPath, ["-e", "process.stdout.write(JSON.stringify(Array.from({ length: 501 }, (_, n) => ({ number: n + 1, repository: { nameWithOwner: 'manyissues/project' } }))))"]);
+    }
+    // "ssopages": the first page holds only requests this account may not see, the second page three it may.
+    if (owner === "ssopages" && query.includes("user-review-requested:")) {
+      const next = args.includes("after=1");
+      const nodes = next ? [1, 2, 3].map(number => ({ number, repository: { nameWithOwner: "ssopages/project" } })) : Array(50).fill(null);
+      const answer = { data: { search: { pageInfo: { hasNextPage: !next, endCursor: "1" }, nodes } } };
+      return spawn(process.execPath, ["-e", "process.stdout.write(process.argv[1]); process.exitCode = Number(process.argv[2])", JSON.stringify(answer), next ? "0" : "1"]);
+    }
     const node = { number: 1, repository: { nameWithOwner: owner + "/project" }, title: "<script>Review</script>" };
     // "both": the same pull request is awaiting review and authored by the user.
     // "mixed": one review request, one authored pull request and one assigned issue, all different.
@@ -97,7 +107,13 @@ async function main() {
     assert.deepEqual([many.rows.length, many.error], [73, undefined], "review requests past the first 50 are read");
     const endless = await reader.read("endless");
     assert.equal(endless.rows.length, 500);
-    assert.match(endless.error ?? "", /incomplete/, "a list that is cut off says so");
+    assert.match(endless.error ?? "", /incomplete\. There are more than 500 results/, "a list that is cut off says so, and why");
+    const manyIssues = await reader.read("manyissues");
+    assert.equal(manyIssues.rows.length, 500);
+    assert.deepEqual(manyIssues.failed, ["issues"], "an issue list that is cut off says so");
+    const ssoPages = await reader.read("ssopages");
+    assert.equal(ssoPages.rows.length, 3, "requests on the pages after a refusal are shown");
+    assert.deepEqual(ssoPages.failed, ["reviews"], "and the list still says that some are missing");
     assert.equal((await reader.read("split")).rows[0].title, "Prüfung", "a letter split across two chunks stays whole");
     // The Inbound contract: a review request is a decision request with one identity per row key.
     const { inboundDecision, inboundItemId } = await import("@dodd/core-lib/inbound-contract");

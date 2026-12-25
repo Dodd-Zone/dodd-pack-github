@@ -1,8 +1,6 @@
 name: upstream-watch
-# POC from an upstream-change-watch feasibility study: the user keeps
-# docs, scripts and e2e/load tests that depend on upstream service repos and
-# checks those repos by hand. This job does the "what changed, and does it touch
-# a path I depend on?" part mechanically (T0 Notify tier only — no LLM triage).
+# For docs, scripts and tests that depend on other repositories: what changed there, and
+# does it touch a path they depend on? Plain Node, no model.
 type: report
 description: >
   Polls the upstream repos/branches listed in watchlist.yaml (one `gh api`
@@ -14,14 +12,14 @@ description: >
   the run still exits 0.
 platform: local
 frequency: hourly
-time: ":50"    # offset from ci-sync's :15 and tc-sync-health-check's :35
+time: ":50"
 timezone: UTC
 created: 2026-10-01
 
 display:
   name: "Upstream Watch"
   label: "UPW"
-  color: "#84cc16"   # lime — distinct from CI Sync's cyan and TC Sync Health's rose
+  color: "#84cc16"
   summary: "Watches the upstream repos and branches in its watchlist and reports changes that affect what depends on them."
   category: "CI & monitoring"
   group: "Repos & releases"
@@ -37,10 +35,8 @@ exec:
 allowedTools: []
 model: none
 timeoutMin: 5
-# POC: manual-only. Scheduled fires skip disabled jobs (services/jobs/src/scheduler.ts),
-# but `jobs trigger upstream-watch` / Run now in System > Jobs run regardless of enabled
-# (services/jobs/src/service.ts triggerJob). Flip its switch in System > Jobs (or this
-# field, then restart the dashboard) to put it on the hourly cron.
+# Off by default: it needs a watchlist first. Run now works while it is off; the switch in
+# System > Jobs starts the hourly runs.
 enabled: false
 ingestsExternalContent: false
 managedBy: jobs

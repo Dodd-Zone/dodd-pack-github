@@ -26,7 +26,7 @@ export function prUrlsOf(t: Pick<Task, "pr" | "links">): string[] {
 }
 
 export interface PrState {
-  state: string;
+  state: "OPEN" | "MERGED" | "CLOSED";
   mergedAt?: string | null;
   closedAt?: string | null;
 }
@@ -105,12 +105,7 @@ export function checkPrDrift(store: TaskStore, stateDir: string, lookup: PrLooku
         context.push(`${url}: unavailable (lookup failed)`);
         continue;
       }
-      const state = r.pr.state.toUpperCase();
-      if (!["OPEN", "MERGED", "CLOSED"].includes(state)) {
-        report.errors.push({ task: t.id, url, error: `unrecognized PR state ${state}` });
-        context.push(`${url}: unavailable (unknown state)`);
-        continue;
-      }
+      const { state } = r.pr;
       const at = (state === "MERGED" ? r.pr.mergedAt : r.pr.closedAt) ?? "";
       context.push(`${url}: ${state === "CLOSED" ? "closed without merging" : state.toLowerCase()}${at ? ` on ${at.slice(0, 10)}` : ""}`);
       if (state !== "OPEN") terminal.push({ url, state: state === "MERGED" ? "merged" : "closed", at });

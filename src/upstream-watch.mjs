@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 // upstream-watch.mjs — detect upstream changes on paths a dependent artifact relies on
 //
-// POC from an upstream-change-watch feasibility study. The user keeps
-// docs, scripts and e2e/load tests that depend on upstream service repos and
-// checks those repos by hand. This does the mechanical "what changed, and does
-// it touch a path I depend on?" part (T0 Notify tier) — pure node, zero tokens.
+// For docs, scripts and tests that depend on other repositories: it answers "what
+// changed there, and does it touch a path I depend on?" with plain Node, without a model.
 //
 // Method, per watchlist upstream (state key "<id>@<repo>#<branch>"):
 //   1. `gh api repos/<repo>/commits/<branch>` — one call per unique repo+branch.
@@ -27,10 +25,7 @@
 //      (overwritten same day). The dashboard shows it unread: that IS the
 //      notification. Optional best-effort Windows toast (watchlist notify.toast).
 //
-// Auth: `gh` CLI (keyring-persistent auth, works from a plain spawned process —
-// same reason tc-sync-health-check.mjs uses it instead of a PAT).
-// YAML: no root-level `yaml` package resolves from ops/scripts, so it is loaded
-// via createRequire against packages/job-config (which parses config.yaml with it).
+// Auth: the `gh` CLI with its own sign-in.
 //
 // Usage:
 //   node dist/upstream-watch.mjs [run]           poll + update state/ledger/report
@@ -48,6 +43,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import YAML from 'yaml';
+import { writeFileAtomic } from '@dodd/core-lib/fs-atomic';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -111,7 +107,7 @@ function readJson(p, fallback) {
 
 function writeJson(p, data) {
   fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, JSON.stringify(data, null, 2) + '\n', 'utf8');
+  writeFileAtomic(p, JSON.stringify(data, null, 2) + '\n');
 }
 
 // Handwritten glob -> regex: `**/` = zero or more dirs, `**` = anything,
@@ -250,12 +246,12 @@ function agentPrompt(item, st) {
   const p = st.pending;
   const files = p.files.length ? fileList(p.files) : '(no watched file is visible in the net diff — see note)';
   const notes = [];
-  if (p.truncated) notes.push(`Note: GitHub truncated this compare (caps ${COMPARE_FILE_CAP} files / ${COMPARE_COMMIT_CAP} commits), so the file list may be incomplete — page the compare or use the mirror.`);
+  if (p.truncated) notes.push(`Note: GitHub truncated this compare (caps ${COMPARE_FILE_CAP} files / ${COMPARE_COMMIT_CAP} commits), so the file list may be incomplete — page the compare.`);
   if (p.note) notes.push(`Note: ${p.note}`);
   return [
     `Upstream ${up.repo}@${up.branch} changed ${short(p.base)}..${short(p.head)} touching ${files}.`,
-    `Verify ${entry.artifact} still matches: inspect the diff via \`gh api repos/${up.repo}/compare/${p.base}...${p.head}\``,
-    `(or the read-only mirror at storage/repos/${up.repo.split('/')[1]} after pulling); update the artifact if needed`,
+    `Verify ${entry.artifact} still matches: inspect the diff via \`gh api repos/${up.repo}/compare/${p.base}...${p.head}\`;`,
+    `update the artifact if needed`,
     `(suggest agent: ${agent}); then run \`${SCRIPT_REL} ack ${ackTarget(item)} --sha ${p.head}\`.`,
     ...notes,
   ].join(' ');

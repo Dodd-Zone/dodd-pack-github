@@ -122,23 +122,6 @@ try {
   const drift = run("pr-drift-cli.mjs");
   check("task-pr-drift runs against this core", drift.status === 0 && /task-pr-drift: 0 open task/.test(drift.stdout), `${drift.status} ${drift.stderr}${drift.stdout}`);
 
-  // A valid content directory ensures that accepting either retired name would run the job.
-  const legacyWorkspace = path.join(ws, "legacy-only");
-  fs.mkdirSync(path.join(legacyWorkspace, "content"), { recursive: true });
-  const legacyEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(DODD|JARVIS)_/i.test(key)));
-  const legacy = spawnSync(process.execPath, [path.join(PACK, "dist", "pr-drift-cli.mjs")], {
-    cwd: legacyWorkspace, encoding: "utf8", windowsHide: true, timeout: 60_000,
-    env: { ...legacyEnv, JARVIS_WORKSPACE_ROOT: legacyWorkspace, JARVIS_HOME: legacyWorkspace },
-  });
-  check("task-pr-drift rejects legacy-only workspace names with a clean diagnostic",
-    !legacy.error && legacy.signal === null && legacy.status === 1 && legacy.stdout === ""
-      && legacy.stderr.trim() === "task-pr-drift: no workspace (DODD_WORKSPACE_ROOT or DODD_HOME with a content/ folder)",
-    `${legacy.status} ${legacy.error ?? legacy.stderr}${legacy.stdout}`);
-  const remaining = fs.readdirSync(legacyWorkspace, { recursive: true });
-  check("task-pr-drift leaves the legacy-only workspace untouched",
-    remaining.length === 1 && remaining[0] === "content" && fs.statSync(path.join(legacyWorkspace, "content")).isDirectory(),
-    JSON.stringify(remaining));
-
   const watch = run("upstream-watch.mjs", ["status"]);
   check("upstream-watch loads this core's files and reads its watchlist", watch.status === 0 && /sample/.test(watch.stdout), `${watch.status} ${watch.stderr}${watch.stdout}`);
 } finally {

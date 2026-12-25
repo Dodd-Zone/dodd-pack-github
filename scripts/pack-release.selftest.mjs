@@ -1,4 +1,4 @@
-// Offline test for the pilot caller and the release-core freshness output.
+// Offline test of the release workflow and of the release-core freshness output.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -9,38 +9,29 @@ import YAML from "yaml";
 
 const read = (p) => fs.readFileSync(new URL("../" + p, import.meta.url), "utf8");
 const ci = YAML.parse(read(".github/workflows/ci.yml"));
-const pilot = YAML.parse(read("docs/fixtures/pack-release.yml"));
-assert.equal(ci.on.workflow_call.inputs.candidate.required, true);
-const matrix = ci.jobs.checks.strategy.matrix;
-// The two ends of host.core come from scripts/core-matrix.mjs. The core's release batch also
-// requires v0.61.0 and the candidate.
-assert.equal(matrix["core-ref"], "$" + "{{ fromJSON(needs.cores.outputs.list) }}");
-const cores = ci.jobs.cores.steps.find((step) => step.id === "cores");
-assert.match(cores.run, /core-matrix\.mjs v0\.61\.0 "\$EXTRA_CORE"/);
-assert.match(cores.env.EXTRA_CORE, /inputs\.candidate \|\| inputs\.core-ref/);
-assert.equal(ci.env.RELEASE_CORE, "v0.60.0");
-assert.equal(pilot.jobs.test.uses, "./.github/workflows/ci.yml");
-for (const job of [pilot.jobs.release, pilot.jobs.rehearse]) {
-  assert.equal(job.needs, "test");
-  assert.equal(job.with["core-sha"], pilot.jobs.test.with.candidate);
-  assert.equal(job.with.dist, "$" + "{{ needs.test.outputs.dist }}");
-  assert.equal(job.secrets, undefined);
-}
-assert.deepEqual(pilot.jobs.rehearse.permissions, { contents: "read" });
-assert.match(pilot.jobs.rehearse.uses, /pack-build\.yml@WORKFLOW_COMMIT$/);
-assert.match(pilot.jobs.release.uses, /pack-release\.yml@WORKFLOW_COMMIT$/);
-assert.match(pilot.jobs.release.if, /github.event_name == 'release'/);
+const text = read(".github/workflows/pack-release.yml");
+const { jobs } = YAML.parse(text);
 
-// The active caller is the fixture with both placeholders pinned to full SHAs,
-// one workflow commit for both reusable workflows and one core candidate.
-const active = read(".github/workflows/pack-release.yml");
-const pins = active.match(/@([0-9a-f]{40})$/gm) ?? [];
-assert.equal(pins.length, 2);
-assert.equal(new Set(pins).size, 1, "both reusable workflows use the same reviewed commit");
-const candidate = YAML.parse(active).jobs.test.with.candidate;
+// The core's release batch requires a green job for both named releases and the candidate, on each system and Node.
+assert.equal(ci.on.workflow_call.inputs.candidate.required, true);
+const { matrix } = ci.jobs.checks.strategy;
+assert.deepEqual([matrix.os, matrix.node], [["ubuntu-latest", "windows-latest"], [24, 26]]);
+assert.match(matrix["core-ref"], /inputs\.candidate && format\('\["v0\.60\.0", "v0\.61\.0", "\{0\}"\]', inputs\.candidate\)/);
+assert.equal(ci.env.RELEASE_CORE, "v0.60.0");
+
+// One reviewed candidate, one reviewed workflow commit, a rehearsal that can only read, and no secrets.
+const { candidate } = jobs.test.with;
 assert.match(candidate, /^[0-9a-f]{40}$/);
-assert.equal(active, read("docs/fixtures/pack-release.yml")
-  .replaceAll("WORKFLOW_COMMIT", pins[0].slice(1)).replaceAll("CORE_COMMIT", candidate));
+assert.equal(jobs.test.uses, "./.github/workflows/ci.yml");
+for (const [job, file] of [[jobs.release, "release"], [jobs.rehearse, "build"]]) {
+  assert.match(job.uses, new RegExp(`^Dodd-Zone/\\.github/\\.github/workflows/pack-${file}\\.yml@[0-9a-f]{40}$`));
+  assert.equal(job.needs, "test");
+  assert.deepEqual(job.with, { "core-sha": candidate, dist: "$" + "{{ needs.test.outputs.dist }}" });
+}
+assert.equal(jobs.release.uses.split("@")[1], jobs.rehearse.uses.split("@")[1]);
+assert.deepEqual(jobs.rehearse.permissions, { contents: "read" });
+assert.match(jobs.release.if, /github\.event_name == 'release'/);
+assert(!text.includes("secrets"));
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "bundle test "));
 try {

@@ -218,10 +218,9 @@ Questions and bugs go to [issues](https://github.com/Dodd-Zone/dodd-pack-github/
 
 ## Release rehearsal
 
-CI always tests the oldest release of `host.core` (v0.60.0), the newest released
-core in that range, and v0.61.0, which the core's release batch requires. The
-optional manual `core-ref` adds a test leg. A release caller supplies the exact reviewed
-candidate SHA. Only v0.60.0 builds the byte comparison baseline. One Linux
+CI tests the oldest and the newest released core of `host.core`. A manual run can name
+another one (`core-ref`). A release tests v0.60.0, v0.61.0 and its exact reviewed
+candidate SHA, each on both systems and both Node versions. Only v0.60.0 builds the byte comparison baseline. One Linux
 Node 24 job exports the SHA-256 of the sorted fresh bundle inventory through
 the [matrix output](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idoutputs).
 Every leg runs the existing pack contract against its own core. The supported
@@ -229,12 +228,9 @@ range is `host.core` in [`dodd.pack.yaml`](dodd.pack.yaml). A failing candidate
 needs a compatibility review and the matching manifest and test changes
 before release.
 
-The active caller, [.github/workflows/pack-release.yml](.github/workflows/pack-release.yml),
-is [the placeholder fixture](docs/fixtures/pack-release.yml) with every
-`CORE_COMMIT` replaced by the core candidate SHA that contains the producer
-and each `WORKFLOW_COMMIT` by the reviewed Dodd-Zone/.github commit. The
-selftest checks that the two agree. The official pack batch moves the candidate
-for each core minor; keep the fixture's placeholders.
+The release workflow is [.github/workflows/pack-release.yml](.github/workflows/pack-release.yml). It
+names one reviewed core candidate that contains the producer, and one reviewed Dodd-Zone/.github
+commit. The self-test checks both. The official pack batch moves the candidate for each core minor.
 Manual dispatch has read-only permissions and publishes nothing. The
 [reusable calls](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)
 receive no secrets. Ordinary CI retains its existing denylist checks.

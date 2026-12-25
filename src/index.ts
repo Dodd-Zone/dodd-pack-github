@@ -87,15 +87,16 @@ export function createGithubReader(options: GithubReaderOptions) {
 
   // ============ Source: GitHub via gh CLI ============
 
-  function runGh(args: string[], timeoutMs = GH_TIMEOUT_MS, shell = false): Promise<unknown> {
+  /** Never through a shell: the queries have spaces and braces that cmd.exe would split. */
+  function runGh(args: string[]): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      const child = spawn("gh", args, { windowsHide: true, shell, env: withoutMcpBridgeCredentials(process.env) });
+      const child = spawn("gh", args, { windowsHide: true, env: withoutMcpBridgeCredentials(process.env) });
       let stdout = "";
       let stderr = "";
       const timer = setTimeout(() => {
         child.kill("SIGKILL");
         reject(new Error("gh timed out"));
-      }, timeoutMs);
+      }, GH_TIMEOUT_MS);
       child.stdout.on("data", (d) => {
         stdout += d.toString("utf8");
       });
@@ -130,8 +131,7 @@ export function createGithubReader(options: GithubReaderOptions) {
 
   function ghPullRequests(search: string, owner: string | null): Promise<unknown> {
     const scope = owner && GH_LOGIN.test(owner) ? ` user:${owner}` : "";
-    // No shell: the query has spaces and braces that cmd.exe would split.
-    return runGh(["api", "graphql", "-f", `query=${GH_PR_QUERY}`, "-f", `q=is:pr is:open archived:false ${search}${scope}`], GH_TIMEOUT_MS, false).then(
+    return runGh(["api", "graphql", "-f", `query=${GH_PR_QUERY}`, "-f", `q=is:pr is:open archived:false ${search}${scope}`]).then(
       (res) => (res as { data?: { search?: { nodes?: unknown[] } } })?.data?.search?.nodes ?? [],
     );
   }
@@ -140,17 +140,13 @@ export function createGithubReader(options: GithubReaderOptions) {
     // Three parallel queries: review requested from me, my PRs, my issues.
     const issueFields = ["number", "title", "repository", "url", "updatedAt", "state"];
 
-    // "Awaiting my review" is a request addressed to the user personally.
-    // `review-requested:@me` also matches a team the user belongs to (49 rows
-    // where `user-review-requested:@me` found 5), which made every PR a team had
-    // been asked about look like the user's own blocker, so only the personal
-    // qualifier is searched.
+    // Reviews are searched with user-review-requested:@me, because review-requested:@me
+    // also matches every pull request a team of the user was asked about.
     const issueQuery = ["search", "issues", "--assignee", "@me", "--state", "open", "--limit", "50", "--json", issueFields.join(",")];
     if (owner) issueQuery.push("--owner", owner);
 
-    // A failed search (most often GitHub's search rate limit) used to become an
-    // empty list, so Inbound said "Nothing from GitHub" while 48 reviews waited.
-    // Failures are collected and reported with whatever rows did come back.
+    // A failed search (most often GitHub's rate limit) is reported with the rows that did
+    // come back: an empty list alone would read as "nothing is waiting".
     const failures: string[] = [];
     const failed: GithubSearch[] = [];
     const guard = (kind: GithubSearch, what: string, p: Promise<unknown>) =>
@@ -256,12 +252,9 @@ export function createGithubReader(options: GithubReaderOptions) {
     return ghCache.data && ghCache.key === (owner ?? "") && Date.now() - ghCache.at < GH_CACHE_MS ? ghCache.data : null;
   }
 
-  // Stale-while-revalidate. With a plain
-  // 60 s cache every first page load after a minute (and every cold start) waited
-  // for them. Now an expired result is served at once, marked with when it was
-  // fetched, while one background refresh runs; the last result is also kept on
-  // disk so a restart serves it instead of waiting. Only the very first fetch on
-  // a machine blocks.
+  // An expired result is served at once, marked with when it was fetched, while one
+  // background refresh runs. The last result is also kept on disk for the next start,
+  // so only the very first fetch on a machine makes the page wait.
   const GH_DISK = () => options.cacheFile;
   const refreshing = new Map<string | null, Promise<GithubResult>>();
 
@@ -344,8 +337,7 @@ function ageLabel(iso?: string): string {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return "";
   const diff = Date.now() - t;
-  // A future instant (a calendar event) reads "in 3h"; this used to return the
-  // literal "soon" for every one of them.
+  // A future instant (a calendar event) reads "in 3h".
   const pre = diff < 0 ? "in " : "";
   const min = Math.round(Math.abs(diff) / 60000);
   if (min < 60) return `${pre}${min}m`;

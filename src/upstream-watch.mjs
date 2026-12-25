@@ -44,6 +44,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import YAML from 'yaml';
 import { writeFileAtomic } from '@dodd/core-lib/fs-atomic';
+import { pruneTombstones, releaseLock, takeLock } from '@dodd/core-lib/locks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -292,6 +293,34 @@ function buildDrift(items, state) {
   return { generatedAt: nowIso(), count: out.length, items: out };
 }
 
+// ---------- saving ----------
+
+/**
+ * Save what `change` does to the state, and the ledger made from it (returned). The state is read
+ * again here, and the lock is held only for this moment, not while GitHub is asked: so of two
+ * commands at once neither undoes the other.
+ */
+function saveState(items, change) {
+  const lock = path.join(CACHE_DIR, 'state.lock');
+  const isStale = (holder) => !(Date.now() - Date.parse(holder.at) < 60_000); // left behind by a stopped command
+  const until = Date.now() + 10_000;
+  while (!takeLock(lock, { pid: process.pid, at: nowIso() }, { isStale }).ok) {
+    if (Date.now() > until) throw new Error('another upstream-watch command is saving, so nothing was saved. Run this again');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+  try {
+    const state = readJson(STATE_PATH, {});
+    change(state);
+    writeJson(STATE_PATH, state);
+    const drift = buildDrift(items, state);
+    writeJson(DRIFT_PATH, drift);
+    return drift;
+  } finally {
+    releaseLock(lock);
+    pruneTombstones(CACHE_DIR, 0);
+  }
+}
+
 // ---------- report ----------
 
 function reportPath(d) {
@@ -481,11 +510,13 @@ function cmdRun() {
     if (ok) for (const i of unnotified) state[i.key].pending.notifiedAt = nowIso();
   }
 
-  // An `ack` given while this run was asking GitHub stays.
-  for (const [key, st] of Object.entries(readJson(STATE_PATH, {}))) if (st.ackedAt && st.ackedAt !== state[key]?.ackedAt) state[key] = st;
-  writeJson(STATE_PATH, state);
-  const drift = buildDrift(items, state);
-  writeJson(DRIFT_PATH, drift);
+  const drift = saveState(items, (saved) => {
+    for (const { key } of items) {
+      // An `ack` given while this run was asking GitHub stays.
+      const acked = saved[key]?.ackedAt;
+      if (!acked || acked === state[key].ackedAt) saved[key] = state[key];
+    }
+  });
 
   let report = null;
   if (drift.items.length) {
@@ -558,8 +589,7 @@ function cmdAck(sel, shaArg) {
     process.exit(1);
   }
   const state = readJson(STATE_PATH, {});
-  const now = nowIso();
-  for (const item of items) {
+  const targets = items.map((item) => {
     const st = state[item.key] || {};
     let target = shaArg || st.pending?.head || st.lastHead;
     if (!target) { console.error(`[upstream-watch] ${item.key}: no pending head or last-seen head; pass --sha.`); process.exit(1); }
@@ -569,11 +599,13 @@ function cmdAck(sel, shaArg) {
       console.error(`[upstream-watch] ${item.key}: cannot resolve ${target} in ${item.up.repo}: ${err.message}`);
       process.exit(1);
     }
-    state[item.key] = { ...st, verifiedSha: target, verifiedAt: now, ackedAt: now, status: 'clean', pending: null, error: null };
-    console.log(`[upstream-watch] acked ${item.key} at ${short(target)}`);
-  }
-  writeJson(STATE_PATH, state);
-  writeJson(DRIFT_PATH, buildDrift(all, state));
+    return target;
+  });
+  const now = nowIso();
+  saveState(all, (saved) => items.forEach(({ key }, i) => {
+    saved[key] = { ...saved[key], verifiedSha: targets[i], verifiedAt: now, ackedAt: now, status: 'clean', pending: null, error: null };
+  }));
+  items.forEach(({ key }, i) => console.log(`[upstream-watch] acked ${key} at ${short(targets[i])}`));
 }
 
 // ---------- main ----------

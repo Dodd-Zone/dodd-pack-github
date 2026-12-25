@@ -29,7 +29,7 @@ GitHub through the `gh` CLI.
 <td width="33%" valign="top">
 <img src="docs/assets/icons/inbox.svg" width="40" alt=""><br>
 <b>One list in Inbound</b><br>
-<sub>Review requests, your pull requests and assigned issues, grouped by repository, with CI and review state.</sub>
+<sub>Review requests, your pull requests and assigned issues, sorted by repository. An opened pull request also shows its CI and review state.</sub>
 </td>
 <td width="33%" valign="top">
 <img src="docs/assets/icons/eye.svg" width="40" alt=""><br>
@@ -94,7 +94,7 @@ Add the line it prints to `moduleRoots` in the workspace's `dodd.config.yaml`
 
 Unpack the release archive into a persistent directory such as `<org>/packages/dodd-pack-github`,
 or clone `https://github.com/Dodd-Zone/dodd-pack-github.git` and check out a [release tag](https://github.com/Dodd-Zone/dodd-pack-github/tags) compatible with your core: the tag carries the built `dist/`. Keep `dist`, `modules` and `dodd.pack.yaml` together.
-For an update, unpack into an empty directory, so that nothing of the old release stays behind.
+To update an unpacked archive, stop the dashboard, empty the pack's directory and unpack the new release into the same place. Two copies of the pack in `moduleRoots` switch each other off.
 From the pack directory, run:
 
 ```sh

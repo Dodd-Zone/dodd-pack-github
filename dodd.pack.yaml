@@ -28,7 +28,7 @@ contributions:
 # built from a core checkout (scripts/build.mjs). The upstream-watch job loads these core
 # files from DODD_CORE_ROOT by path.
 x-core-internals:
-  bundled: ["@dodd/core-lib/fs-atomic", "@dodd/core-lib/gh-accounts", "@dodd/core-lib/legacy-names", "@dodd/core-lib/mcp-bridge-env", "@dodd/tasks"]
+  bundled: ["@dodd/core-lib/fs-atomic", "@dodd/core-lib/gh-accounts", "@dodd/core-lib/legacy-names", "@dodd/core-lib/locks", "@dodd/core-lib/mcp-bridge-env", "@dodd/tasks"]
   via: dist/upstream-watch.mjs
   scripts:
     - packages/core-lib/src/gh-accounts.mjs

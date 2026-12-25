@@ -125,8 +125,8 @@ try {
   const watch = run("upstream-watch.mjs", ["status"]);
   check("upstream-watch loads this core's files and reads its watchlist", watch.status === 0 && /sample/.test(watch.stdout), `${watch.status} ${watch.stderr}${watch.stdout}`);
 
-  // A whole watch with a stand-in for gh: FAKE_HEAD is the upstream's newest commit, and with
-  // FAKE_ACK the owner acknowledges in another window while the run asks GitHub.
+  // A whole watch with a stand-in for gh: FAKE_HEAD is the upstream's newest commit, and FAKE_DURING a
+  // command somebody gives in another window while this one asks GitHub (FAKE_NEXT: the newest commit then).
   fs.writeFileSync(path.join(workspace, "folder.yaml"), "entries:\n  - id: folder\n    artifact: docs/sample.md\n    kind: doc\n    upstream:\n      - { repo: example/example, branch: main, paths: ['docs/'] }\n");
   fs.writeFileSync(path.join(workspace, "acked.yaml"), "entries:\n  - id: acked\n    artifact: docs/sample.md\n    kind: doc\n    upstream:\n      - { repo: example/example, branch: main, paths: ['docs/**'] }\n");
   fs.writeFileSync(path.join(workspace, "gh.cjs"), `const cp = require("node:child_process");
@@ -134,7 +134,7 @@ const real = cp.execFileSync;
 cp.execFileSync = (file, args, opts) => {
   if (file !== "gh") return real(file, args, opts);
   if (args[1].includes("/compare/")) return JSON.stringify({ status: "ahead", total_commits: 1, html_url: "https://github.com/example/example", files: [{ filename: "docs/guide.md", status: "modified" }], commits: [{ sha: process.env.FAKE_HEAD, subject: "x" }] });
-  if (process.env.FAKE_ACK) real(process.execPath, [process.argv[1], "ack", "acked"], { env: { ...process.env, FAKE_ACK: "" }, stdio: "ignore" });
+  if (process.env.FAKE_DURING) real(process.execPath, [process.argv[1], ...process.env.FAKE_DURING.split(" ")], { env: { ...process.env, FAKE_DURING: "", FAKE_HEAD: process.env.FAKE_NEXT || process.env.FAKE_HEAD }, stdio: "ignore" });
   return JSON.stringify({ sha: process.env.FAKE_HEAD, date: "2026-12-01T00:00:00Z" });
 };
 require("node:module").syncBuiltinESMExports();
@@ -148,9 +148,25 @@ require("node:module").syncBuiltinESMExports();
   watchWith(["run"], { ...other, FAKE_HEAD: "a".repeat(40) });
   watchWith(["run"], { ...other, FAKE_HEAD: "b".repeat(40) });
   const waiting = watchWith(["status"], other);
-  watchWith(["run"], { ...other, FAKE_HEAD: "b".repeat(40), FAKE_ACK: "1" });
+  watchWith(["run"], { ...other, FAKE_HEAD: "b".repeat(40), FAKE_DURING: "ack acked" });
   const acked = watchWith(["status"], other);
   check("upstream-watch: an ack given while a run is going stays", /acked.* pending /.test(waiting.stdout) && /acked.* clean /.test(acked.stdout), `${acked.status} ${acked.stderr}${acked.stdout}`);
+  const entry = (id) => `  - id: ${id}\n    artifact: docs/sample.md\n    kind: doc\n    upstream:\n      - { repo: example/example, branch: main, paths: ['docs/'] }\n`;
+  fs.writeFileSync(path.join(workspace, "two.yaml"), `entries:\n${entry("one")}${entry("two")}`);
+  const two = (args, head, extra = {}) => watchWith(args, { DODD_MODULE_CONFIG: JSON.stringify({ watchlist: "two.yaml" }), FAKE_HEAD: head.repeat(40), ...extra });
+  two(["run"], "a");
+  two(["run"], "b");
+  const bothWait = two(["status"], "b");
+  // A lock that a stopped command left behind does not hold the next one up.
+  const lock = path.join(workspace, ".dodd", "cache", "upstream", "state.lock");
+  fs.writeFileSync(lock, JSON.stringify({ pid: 1, at: new Date(Date.now() - 120_000).toISOString() }));
+  two(["ack", "one"], "b", { FAKE_DURING: "ack two" });
+  const bothDone = two(["status"], "b");
+  check("upstream-watch: of two acks at once both stay", /one@.* pending /.test(bothWait.stdout) && /two@.* pending /.test(bothWait.stdout) && /one@.* clean /.test(bothDone.stdout) && /two@.* clean /.test(bothDone.stdout) && !fs.existsSync(lock), `${bothDone.stderr}${bothDone.stdout}`);
+  two(["ack", "two"], "b");
+  two(["ack", "one"], "b", { FAKE_DURING: "run", FAKE_NEXT: "c".repeat(40) });
+  const runInside = two(["status"], "c");
+  check("upstream-watch: what a run finds while an ack is given stays", /one@.* clean /.test(runInside.stdout) && /two@.* pending /.test(runInside.stdout), `${runInside.stderr}${runInside.stdout}`);
   fs.writeFileSync(path.join(workspace, ".dodd", "cache", "upstream", "state.json"), "{");
   const damaged = watchWith(["run"], { FAKE_HEAD: "b".repeat(40) });
   check("upstream-watch: a damaged state file is named, with what to do", damaged.status !== 0 && /state\.json cannot be read.*Move it aside/s.test(damaged.stderr), damaged.stderr);

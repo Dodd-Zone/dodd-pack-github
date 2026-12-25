@@ -16,7 +16,7 @@
 </div>
 
 An optional pack for [Dōdd](https://github.com/Dodd-Zone/dodd). It adds GitHub review requests,
-your authored pull requests and assigned issues to Dōdd: the GitHub Inbound tab, Review and Dōdd's brief. Its optional PR drift job flags linked pull requests that have merged or closed. It reads
+your authored pull requests and assigned issues to Dōdd: Inbound > GitHub, Review and Dōdd's brief. Its optional PR drift job flags linked pull requests that have merged or closed. It reads
 GitHub through the `gh` CLI.
 
 **Contents:** [What you get](#what-you-get) · [Install](#install) · [How it plugs in](#how-it-plugs-in) ·
@@ -28,7 +28,7 @@ GitHub through the `gh` CLI.
 <tr>
 <td width="33%" valign="top">
 <img src="docs/assets/icons/inbox.svg" width="40" alt=""><br>
-<b>One Inbound tab</b><br>
+<b>One list in Inbound</b><br>
 <sub>Review requests, your pull requests and assigned issues, grouped by repository, with CI and review state.</sub>
 </td>
 <td width="33%" valign="top">
@@ -63,7 +63,7 @@ GitHub through the `gh` CLI.
 
 <div align="center">
 
-<img src="docs/assets/screens/inbound.jpg" width="100%" alt="The Inbound page's GitHub tab with sample data: review requests, your own pull requests and assigned issues grouped by repository, with CI state, review state, age and an Archive in Dōdd button on each row.">
+<img src="docs/assets/screens/inbound.jpg" width="100%" alt="Work > Inbound with the source GitHub and sample data: review requests, your own pull requests and assigned issues, each with its repository, its age and its state.">
 
 <sub>Inbound › GitHub, with sample data.</sub>
 
@@ -116,7 +116,7 @@ comments and can be run again.
 
 ## How it plugs in
 
-<img src="docs/assets/pack-dark.png" width="100%" alt="GitHub pack: dodd packs install github --yes, the core's gate, then each contribution and where it shows: github-provider (provider) → Inbound GitHub tab and the review row in the brief; task-pr-drift (job, off by default) → questions on linked tasks; upstream-watch (job, off by default) → watchlist reports.">
+<img src="docs/assets/pack-dark.png" width="100%" alt="GitHub pack: dodd packs install github --yes, the core's gate, then each contribution and where it shows: github-provider (provider) → Inbound > GitHub and the review row in the brief; task-pr-drift (job, off by default) → questions on linked tasks; upstream-watch (job, off by default) → watchlist reports.">
 
 `dodd.pack.yaml` is a `dodd.pack/1` contract with two modules (`github`, `upstream-watch`) and
 three contributions: the `github-provider` provider (`dist/`) and the `task-pr-drift` and

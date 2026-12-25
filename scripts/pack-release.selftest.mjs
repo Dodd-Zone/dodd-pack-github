@@ -1,4 +1,4 @@
-// Offline test for the pilot caller and the release-core freshness output.
+// Offline test of the release workflow and of the release-core freshness output.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -9,34 +9,29 @@ import YAML from "yaml";
 
 const read = (p) => fs.readFileSync(new URL("../" + p, import.meta.url), "utf8");
 const ci = YAML.parse(read(".github/workflows/ci.yml"));
-const pilot = YAML.parse(read("docs/fixtures/pack-release.yml"));
-assert.equal(ci.on.workflow_call.inputs.candidate.required, true);
-const matrix = ci.jobs.checks.strategy.matrix;
-assert.match(matrix["core-ref"], /"v0\.60\.0","v0\.61\.0",\{0\}/);
-assert.match(matrix["core-ref"], /toJSON\(inputs.candidate/);
-assert.equal(ci.env.RELEASE_CORE, "v0.60.0");
-assert.equal(pilot.jobs.test.uses, "./.github/workflows/ci.yml");
-for (const job of [pilot.jobs.release, pilot.jobs.rehearse]) {
-  assert.equal(job.needs, "test");
-  assert.equal(job.with["core-sha"], pilot.jobs.test.with.candidate);
-  assert.equal(job.with.dist, "$" + "{{ needs.test.outputs.dist }}");
-  assert.equal(job.secrets, undefined);
-}
-assert.deepEqual(pilot.jobs.rehearse.permissions, { contents: "read" });
-assert.match(pilot.jobs.rehearse.uses, /pack-build\.yml@WORKFLOW_COMMIT$/);
-assert.match(pilot.jobs.release.uses, /pack-release\.yml@WORKFLOW_COMMIT$/);
-assert.match(pilot.jobs.release.if, /github.event_name == 'release'/);
+const text = read(".github/workflows/pack-release.yml");
+const { jobs } = YAML.parse(text);
 
-// The active caller is the fixture with both placeholders pinned to full SHAs,
-// one workflow commit for both reusable workflows and one core candidate.
-const active = read(".github/workflows/pack-release.yml");
-const pins = active.match(/@([0-9a-f]{40})$/gm) ?? [];
-assert.equal(pins.length, 2);
-assert.equal(new Set(pins).size, 1, "both reusable workflows use the same reviewed commit");
-const candidate = YAML.parse(active).jobs.test.with.candidate;
+// The core's release batch requires a green job for both named releases and the candidate, on each system and Node.
+assert.equal(ci.on.workflow_call.inputs.candidate.required, true);
+const { matrix } = ci.jobs.checks.strategy;
+assert.deepEqual([matrix.os, matrix.node], [["ubuntu-latest", "windows-latest"], [24, 26]]);
+assert.match(matrix["core-ref"], /inputs\.candidate && format\('\["v0\.60\.0", "v0\.61\.0", "\{0\}"\]', inputs\.candidate\)/);
+assert.equal(ci.env.RELEASE_CORE, "v0.60.0");
+
+// One reviewed candidate, one reviewed workflow commit, a rehearsal that can only read, and no secrets.
+const { candidate } = jobs.test.with;
 assert.match(candidate, /^[0-9a-f]{40}$/);
-assert.equal(active, read("docs/fixtures/pack-release.yml")
-  .replaceAll("WORKFLOW_COMMIT", pins[0].slice(1)).replaceAll("CORE_COMMIT", candidate));
+assert.equal(jobs.test.uses, "./.github/workflows/ci.yml");
+for (const [job, file] of [[jobs.release, "release"], [jobs.rehearse, "build"]]) {
+  assert.match(job.uses, new RegExp(`^Dodd-Zone/\\.github/\\.github/workflows/pack-${file}\\.yml@[0-9a-f]{40}$`));
+  assert.equal(job.needs, "test");
+  assert.deepEqual(job.with, { "core-sha": candidate, dist: "$" + "{{ needs.test.outputs.dist }}" });
+}
+assert.equal(jobs.release.uses.split("@")[1], jobs.rehearse.uses.split("@")[1]);
+assert.deepEqual(jobs.rehearse.permissions, { contents: "read" });
+assert.match(jobs.release.if, /github\.event_name == 'release'/);
+assert(!text.includes("secrets"));
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "bundle test "));
 try {
@@ -46,13 +41,13 @@ try {
   const opts = { cwd: root, env, windowsHide: true, encoding: "utf8" };
   const git = (...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture", ...args], opts);
   const write = (p, content) => fs.writeFileSync(path.join(root, p), content);
-  for (const p of ["scripts", "dist", "modules/github", "modules/github-reviews", "modules/upstream-watch"]) {
+  for (const p of ["scripts", "dist", "modules/github", "modules/upstream-watch"]) {
     fs.mkdirSync(path.join(root, p), { recursive: true });
   }
   write("scripts/check-dist.mjs", read("scripts/check-dist.mjs"));
   write("dodd.pack.yaml", "entry: dist/provider.cjs\n");
   const files = ["THIRD_PARTY_NOTICES.txt", "index.mjs", "install.mjs", "pr-drift-cli.mjs",
-    "pr-drift.mjs", "provider.cjs", "refresh.mjs", "upstream-watch.mjs"];
+    "pr-drift.mjs", "provider.cjs", "upstream-watch.mjs"];
   write("scripts/build.mjs", [
     "import fs from 'node:fs';",
     "const out = process.argv.at(-1);",
@@ -80,7 +75,7 @@ try {
   write("dist/index.mjs", "index.mjs");
   write("dist/obsolete.mjs", "obsolete");
   test(false);
-  console.log("ok: candidate plus both releases, dry-run permissions, fresh proof, stale and obsolete committed files");
+  console.log("ok: candidate plus the releases, dry-run permissions, fresh proof, stale and obsolete committed files");
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

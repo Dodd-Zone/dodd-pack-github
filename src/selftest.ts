@@ -19,8 +19,19 @@ async function main() {
       return spawn(process.execPath, ["-e", "process.exit(1)"]);
     }
     // "issuesdown": no review requests, and only the issues search fails (a rate limit).
-    if (owner === "issuesdown" && args[0] !== "api") {
+    if ((owner === "issuesdown" || owner === "ssoall") && args[0] !== "api") {
       return spawn(process.execPath, ["-e", "process.stderr.write('API rate limit exceeded'); process.exit(1)"]);
+    }
+    if (args[0] === "search") assert.equal(args[args.indexOf("--limit") + 1], "501", "one more than the 500 that are shown, to know when the list was cut off");
+    if (owner === "manyissues" && args[0] === "search") {
+      return spawn(process.execPath, ["-e", "process.stdout.write(JSON.stringify(Array.from({ length: 501 }, (_, n) => ({ number: n + 1, repository: { nameWithOwner: 'manyissues/project' } }))))"]);
+    }
+    // "ssopages": the first page holds only requests this account may not see, the second page three it may.
+    if (owner === "ssopages" && query.includes("user-review-requested:")) {
+      const next = args.includes("after=1");
+      const nodes = next ? [1, 2, 3].map(number => ({ number, repository: { nameWithOwner: "ssopages/project" } })) : Array(50).fill(null);
+      const answer = { data: { search: { pageInfo: { hasNextPage: !next, endCursor: "1" }, nodes } } };
+      return spawn(process.execPath, ["-e", "process.stdout.write(process.argv[1]); process.exitCode = Number(process.argv[2])", JSON.stringify(answer), next ? "0" : "1"]);
     }
     const node = { number: 1, repository: { nameWithOwner: owner + "/project" }, title: "<script>Review</script>" };
     // "both": the same pull request is awaiting review and authored by the user.
@@ -28,6 +39,24 @@ async function main() {
     const authored = owner === "mixed" && query.includes("author:") ? [{ ...node, number: 2 }] : [];
     const nodes = owner === "issuesdown" ? [] : query.includes("user-review-requested:") || owner === "both" ? [node] : authored;
     const issues = owner === "mixed" ? [{ number: 3, repository: { nameWithOwner: "mixed/project" }, title: "Assigned issue" }] : [];
+    // "sso": one organization wants a single sign-on: gh prints the rest and exits 1. "ssoall": the issues search fails, too.
+    if ((owner === "sso" || owner === "ssoall") && args[0] === "api") {
+      const partial = { data: { search: { nodes: query.includes("user-review-requested:") ? [node, null] : [] } }, errors: [{ type: "FORBIDDEN" }] };
+      return spawn(process.execPath, ["-e", "process.stdout.write(process.argv[1]); process.stderr.write('gh: Resource protected by organization SAML enforcement.'); process.exitCode = 1", JSON.stringify(partial)]);
+    }
+    // "many": 73 review requests on two pages. "endless": every page names a next one.
+    if ((owner === "many" || owner === "endless") && query.includes("user-review-requested:")) {
+      const page = Number(args.find(arg => arg.startsWith("after="))?.slice(6) ?? 0);
+      const size = owner === "many" && page ? 23 : 50;
+      const found = Array.from({ length: size }, (_, n) => ({ ...node, number: page * 50 + n + 1 }));
+      const pageInfo = { hasNextPage: owner === "endless" || !page, endCursor: String(page + 1) };
+      return spawn(process.execPath, ["-e", "process.stdout.write(process.argv[1])", JSON.stringify({ data: { search: { pageInfo, nodes: found } } })]);
+    }
+    // "split": the two bytes of one letter come in two chunks.
+    if (owner === "split" && query.includes("user-review-requested:")) {
+      const bytes = JSON.stringify({ data: { search: { nodes: [{ ...node, title: "Prüfung" }] } } });
+      return spawn(process.execPath, ["-e", "const b = Buffer.from(process.argv[1]), at = b.indexOf(0xc3) + 1; process.stdout.write(b.subarray(0, at)); setTimeout(() => process.stdout.write(b.subarray(at)), 200)", bytes]);
+    }
     const payload = args[0] === "api" ? { data: { search: { nodes } } } : issues;
     return spawn(process.execPath, ["-e", "process.stdout.write(process.argv[1])", JSON.stringify(payload)]);
   });
@@ -68,6 +97,24 @@ async function main() {
     assert.match(describeGithubFailure(["graphql author: gh exit 1: HTTP 403: API rate limit exceeded"]), /limiting searches/);
     assert.deepEqual(partial.failed, ["reviews"], "which search failed is kept with the error");
     assert.equal(fs.readFileSync(cacheFile, "utf8"), saved, "partial results preserve last complete disk cache");
+    const sso = await reader.read("sso");
+    assert.deepEqual(sso.rows.map(row => row.key), ["sso/project#1"], "an organization that refuses does not hide the other requests");
+    assert.match(sso.error ?? "", /incomplete\. GitHub refused the request/, "and the error still says that some are missing");
+    const all = await reader.read("ssoall");
+    assert.equal(all.rows.length, 1);
+    assert.match(all.error ?? "", /^3 of 3 GitHub searches failed, so this list is incomplete/, "a list with a row is not called empty");
+    const many = await reader.read("many");
+    assert.deepEqual([many.rows.length, many.error], [73, undefined], "review requests past the first 50 are read");
+    const endless = await reader.read("endless");
+    assert.equal(endless.rows.length, 500);
+    assert.match(endless.error ?? "", /incomplete\. There are more than 500 results/, "a list that is cut off says so, and why");
+    const manyIssues = await reader.read("manyissues");
+    assert.equal(manyIssues.rows.length, 500);
+    assert.deepEqual(manyIssues.failed, ["issues"], "an issue list that is cut off says so");
+    const ssoPages = await reader.read("ssopages");
+    assert.equal(ssoPages.rows.length, 3, "requests on the pages after a refusal are shown");
+    assert.deepEqual(ssoPages.failed, ["reviews"], "and the list still says that some are missing");
+    assert.equal((await reader.read("split")).rows[0].title, "Prüfung", "a letter split across two chunks stays whole");
     // The Inbound contract: a review request is a decision request with one identity per row key.
     const { inboundDecision, inboundItemId } = await import("@dodd/core-lib/inbound-contract");
     const review = alpha.rows[0];
@@ -111,41 +158,32 @@ async function main() {
     assert.ok(installed.includes("# preserve this comment"));
     assert.equal(installGithub(dir, packageRoot), false, "installation is idempotent");
     assert.equal(fs.readFileSync(config, "utf8"), installed);
-    const { refreshGithub } = await import("./refresh.ts");
-    await refreshGithub(["--workspace", dir, "--owner", "alpha"]);
-    const snapshot = JSON.parse(fs.readFileSync(path.join(dir, ".dodd/cache/pack-pages/github-reviews/reviews.json"), "utf8"));
-    assert.equal(snapshot.summary, "1 pull request awaiting review");
-    assert.ok(snapshot.html.includes("&lt;script&gt;Review&lt;/script&gt;"));
-    assert.ok(!snapshot.html.includes("<script>Review"));
-    // The page carries the dark app's colours and fills the frame: no white panel, no fixed width.
-    assert.match(snapshot.html, /color-scheme:dark/);
-    assert.match(snapshot.html, /background:#05090a/);
-    assert.doesNotMatch(snapshot.html, /#ddd|[{;]width:\d+px/);
-    // An unreadable source is "could not be checked", never a count of zero, and the raw message sits in a fold.
-    process.exitCode = 0;
-    await refreshGithub(["--workspace", dir, "--owner", "unavailable"]);
-    const unread = JSON.parse(fs.readFileSync(path.join(dir, ".dodd/cache/pack-pages/github-reviews/reviews.json"), "utf8"));
-    assert.equal(unread.summary, "Review requests could not be checked");
-    assert.match(unread.html, /<p>1 of 3 GitHub searches failed, so this list is incomplete\. GitHub returned an error\.<\/p>/);
-    assert.match(unread.html, /<details><summary>Details<\/summary><pre>graphql review-requested: gh exit 1/);
-    // Only the issues search failed: the review requests were read, so zero is a true zero, on the page and in Today.
-    process.exitCode = 0;
-    await refreshGithub(["--workspace", dir, "--owner", "issuesdown"]);
-    const issuesDown = JSON.parse(fs.readFileSync(path.join(dir, ".dodd/cache/pack-pages/github-reviews/reviews.json"), "utf8"));
-    assert.equal(issuesDown.summary, "0 pull requests awaiting review", "a failed issues search does not make review requests unknown");
-    assert.match(issuesDown.html, /<p>Review requests were read in full\. Your assigned issues could not be read\. GitHub is limiting searches right now/);
+    const shared = path.join(dir, "shared.yaml");
+    fs.writeFileSync(shared, original);
+    fs.rmSync(config);
+    let linked = true;
+    try {
+      fs.symlinkSync(shared, config);
+    } catch {
+      linked = false; // Windows without the right to make links
+      console.log("skipped: a linked dodd.config.yaml (this system makes no links)");
+    }
+    if (linked) {
+      assert.equal(installGithub(dir, packageRoot), true);
+      assert.ok(fs.lstatSync(config).isSymbolicLink(), "a linked dodd.config.yaml stays a link");
+      assert.equal(fs.readFileSync(shared, "utf8"), installed, "and the file it points to is written");
+    }
     const { createDashboardProvider } = await import("./provider.ts");
     const provider = createDashboardProvider({ cacheDir: path.join(dir, "attention-cache"), config: {} });
     const attentionFor = async (owner: string) => {
       const reader2 = createGithubReader({ cacheFile: path.join(dir, "attention-" + owner + ".json") });
       return provider.attention("github", await reader2.refresh(owner));
     };
-    assert.equal(await attentionFor("issuesdown"), null, "no review requests and the review search worked: nothing to say");
+    assert.equal(await attentionFor("issuesdown"), null, "only the issues search failed: the review requests were read, so zero is a true zero and there is nothing to say");
     assert.equal((await attentionFor("unavailable"))?.title, "Review requests could not be checked", "the review search failed: say so");
     const waiting = [{ type: "pr-review", age_iso: "2026-12-01T00:00:00Z" }];
     assert.equal(provider.attention("github", { rows: waiting, error: "x", failed: ["issues"] })?.reason, "Review requested", "reviews read, issues not: the list is complete");
     assert.match(String(provider.attention("github", { rows: waiting, error: "x", failed: ["reviews"] })?.reason), /incomplete/);
-    process.exitCode = 0;
     console.log("GitHub reader owner isolation, shared refresh and disk compatibility passed");
   } finally {
     stub.mock.restore();

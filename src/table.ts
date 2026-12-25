@@ -23,6 +23,7 @@ export function githubTable(source: GithubResult): DashboardTable {
       if (open) review.push(chip(`${open} unresolved`, "warn"));
       if (comments) review.push({ text: `${comments} ${comments === 1 ? "comment" : "comments"}` });
     }
+    // A Dodd before 0.66.0 refuses a table with the tone "running". From 0.66.0 on, "running" with "warn" is drawn as what still runs, not as a warning.
     const ci = m("ci");
     items[row.key] = {
       group: m("repo") || row.key.split("#")[0] || "unknown",

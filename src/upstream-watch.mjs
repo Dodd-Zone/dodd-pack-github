@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 // upstream-watch.mjs — detect upstream changes on paths a dependent artifact relies on
 //
-// POC from an upstream-change-watch feasibility study. The user keeps
-// docs, scripts and e2e/load tests that depend on upstream service repos and
-// checks those repos by hand. This does the mechanical "what changed, and does
-// it touch a path I depend on?" part (T0 Notify tier) — pure node, zero tokens.
+// For docs, scripts and tests that depend on other repositories: it answers "what
+// changed there, and does it touch a path I depend on?" with plain Node, without a model.
 //
 // Method, per watchlist upstream (state key "<id>@<repo>#<branch>"):
 //   1. `gh api repos/<repo>/commits/<branch>` — one call per unique repo+branch.
@@ -27,10 +25,7 @@
 //      (overwritten same day). The dashboard shows it unread: that IS the
 //      notification. Optional best-effort Windows toast (watchlist notify.toast).
 //
-// Auth: `gh` CLI (keyring-persistent auth, works from a plain spawned process —
-// same reason tc-sync-health-check.mjs uses it instead of a PAT).
-// YAML: no root-level `yaml` package resolves from ops/scripts, so it is loaded
-// via createRequire against packages/job-config (which parses config.yaml with it).
+// Auth: the `gh` CLI with its own sign-in.
 //
 // Usage:
 //   node dist/upstream-watch.mjs [run]           poll + update state/ledger/report
@@ -48,6 +43,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import YAML from 'yaml';
+import { writeFileAtomic } from '@dodd/core-lib/fs-atomic';
+import { pruneTombstones, releaseLock, takeLock } from '@dodd/core-lib/locks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -106,17 +103,23 @@ const keyOf = (id, up) => `${id}@${up.repo}#${up.branch}`;
 
 function readJson(p, fallback) {
   if (!fs.existsSync(p)) return fallback;
-  return JSON.parse(fs.readFileSync(p, 'utf8'));
+  try {
+    return JSON.parse(fs.readFileSync(p, 'utf8'));
+  } catch (err) {
+    throw new Error(`${p} cannot be read (${err.message}). Move it aside to start again from the current commits`);
+  }
 }
 
 function writeJson(p, data) {
   fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, JSON.stringify(data, null, 2) + '\n', 'utf8');
+  writeFileAtomic(p, JSON.stringify(data, null, 2) + '\n');
 }
 
 // Handwritten glob -> regex: `**/` = zero or more dirs, `**` = anything,
-// `*` = within one segment, `?` = one non-slash char. Everything else literal.
-export function globToRegex(glob) {
+// `*` = within one segment, `?` = one non-slash char. A folder (`docs/`) means
+// everything in it, and a leading `/` or `./` the top of the repo. Everything else literal.
+export function globToRegex(pattern) {
+  const glob = pattern.replace(/^\.?\//, '').replace(/\/$/, '/**') || '**';
   let re = '';
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
@@ -250,12 +253,12 @@ function agentPrompt(item, st) {
   const p = st.pending;
   const files = p.files.length ? fileList(p.files) : '(no watched file is visible in the net diff — see note)';
   const notes = [];
-  if (p.truncated) notes.push(`Note: GitHub truncated this compare (caps ${COMPARE_FILE_CAP} files / ${COMPARE_COMMIT_CAP} commits), so the file list may be incomplete — page the compare or use the mirror.`);
+  if (p.truncated) notes.push(`Note: GitHub truncated this compare (caps ${COMPARE_FILE_CAP} files / ${COMPARE_COMMIT_CAP} commits), so the file list may be incomplete — page the compare.`);
   if (p.note) notes.push(`Note: ${p.note}`);
   return [
     `Upstream ${up.repo}@${up.branch} changed ${short(p.base)}..${short(p.head)} touching ${files}.`,
-    `Verify ${entry.artifact} still matches: inspect the diff via \`gh api repos/${up.repo}/compare/${p.base}...${p.head}\``,
-    `(or the read-only mirror at storage/repos/${up.repo.split('/')[1]} after pulling); update the artifact if needed`,
+    `Verify ${entry.artifact} still matches: inspect the diff via \`gh api repos/${up.repo}/compare/${p.base}...${p.head}\`;`,
+    `update the artifact if needed`,
     `(suggest agent: ${agent}); then run \`${SCRIPT_REL} ack ${ackTarget(item)} --sha ${p.head}\`.`,
     ...notes,
   ].join(' ');
@@ -288,6 +291,34 @@ function buildDrift(items, state) {
     });
   }
   return { generatedAt: nowIso(), count: out.length, items: out };
+}
+
+// ---------- saving ----------
+
+/**
+ * Save what `change` does to the state, and the ledger made from it (returned). The state is read
+ * again here, and the lock is held only for this moment, not while GitHub is asked: so of two
+ * commands at once neither undoes the other.
+ */
+function saveState(items, change) {
+  const lock = path.join(CACHE_DIR, 'state.lock');
+  const isStale = (holder) => !(Date.now() - Date.parse(holder.at) < 60_000); // left behind by a stopped command
+  const until = Date.now() + 10_000;
+  while (!takeLock(lock, { pid: process.pid, at: nowIso() }, { isStale }).ok) {
+    if (Date.now() > until) throw new Error('another upstream-watch command is saving, so nothing was saved. Run this again');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+  try {
+    const state = readJson(STATE_PATH, {});
+    change(state);
+    writeJson(STATE_PATH, state);
+    const drift = buildDrift(items, state);
+    writeJson(DRIFT_PATH, drift);
+    return drift;
+  } finally {
+    releaseLock(lock);
+    pruneTombstones(CACHE_DIR, 0);
+  }
 }
 
 // ---------- report ----------
@@ -479,9 +510,13 @@ function cmdRun() {
     if (ok) for (const i of unnotified) state[i.key].pending.notifiedAt = nowIso();
   }
 
-  writeJson(STATE_PATH, state);
-  const drift = buildDrift(items, state);
-  writeJson(DRIFT_PATH, drift);
+  const drift = saveState(items, (saved) => {
+    for (const { key } of items) {
+      // An `ack` given while this run was asking GitHub stays.
+      const acked = saved[key]?.ackedAt;
+      if (!acked || acked === state[key].ackedAt) saved[key] = state[key];
+    }
+  });
 
   let report = null;
   if (drift.items.length) {
@@ -554,8 +589,7 @@ function cmdAck(sel, shaArg) {
     process.exit(1);
   }
   const state = readJson(STATE_PATH, {});
-  const now = nowIso();
-  for (const item of items) {
+  const targets = items.map((item) => {
     const st = state[item.key] || {};
     let target = shaArg || st.pending?.head || st.lastHead;
     if (!target) { console.error(`[upstream-watch] ${item.key}: no pending head or last-seen head; pass --sha.`); process.exit(1); }
@@ -565,11 +599,13 @@ function cmdAck(sel, shaArg) {
       console.error(`[upstream-watch] ${item.key}: cannot resolve ${target} in ${item.up.repo}: ${err.message}`);
       process.exit(1);
     }
-    state[item.key] = { ...st, verifiedSha: target, verifiedAt: now, ackedAt: now, status: 'clean', pending: null, error: null };
-    console.log(`[upstream-watch] acked ${item.key} at ${short(target)}`);
-  }
-  writeJson(STATE_PATH, state);
-  writeJson(DRIFT_PATH, buildDrift(all, state));
+    return target;
+  });
+  const now = nowIso();
+  saveState(all, (saved) => items.forEach(({ key }, i) => {
+    saved[key] = { ...saved[key], verifiedSha: targets[i], verifiedAt: now, ackedAt: now, status: 'clean', pending: null, error: null };
+  }));
+  items.forEach(({ key }, i) => console.log(`[upstream-watch] acked ${key} at ${short(targets[i])}`));
 }
 
 // ---------- main ----------

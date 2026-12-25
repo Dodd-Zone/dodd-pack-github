@@ -8,12 +8,12 @@ export const PR_DRIFT_JOB = "task-pr-drift";
 export const PR_DRIFT_SNOOZE = "Snooze for 7 days";
 const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Accept only GitHub PR URLs; drop a view suffix, query and fragment. */
+/** Accept only GitHub PR URLs; drop the page of the PR it names (files, changes, commits/<sha>, checks), query and fragment. */
 export function canonicalPrUrl(text: string): string | null {
   try {
     const u = new URL(text.trim());
     if (!["http:", "https:"].includes(u.protocol) || u.hostname.toLowerCase() !== "github.com" || u.port || u.username || u.password) return null;
-    const m = u.pathname.match(/^\/([a-z0-9][a-z0-9-]*)\/([a-z0-9_.-]+)\/pull\/([1-9]\d*)(?:\/(?:files|commits|checks))?\/?$/i);
+    const m = u.pathname.match(/^\/([a-z0-9][a-z0-9-]*)\/([a-z0-9_.-]+)\/pull\/([1-9]\d*)(?:\/(?:(?:files|changes|commits)(?:\/[0-9a-f.]+)?|checks))?\/?$/i);
     return m ? `https://github.com/${m[1].toLowerCase()}/${m[2].toLowerCase()}/pull/${m[3]}` : null;
   } catch {
     return null;
@@ -26,7 +26,7 @@ export function prUrlsOf(t: Pick<Task, "pr" | "links">): string[] {
 }
 
 export interface PrState {
-  state: string;
+  state: "OPEN" | "MERGED" | "CLOSED";
   mergedAt?: string | null;
   closedAt?: string | null;
 }
@@ -105,12 +105,7 @@ export function checkPrDrift(store: TaskStore, stateDir: string, lookup: PrLooku
         context.push(`${url}: unavailable (lookup failed)`);
         continue;
       }
-      const state = r.pr.state.toUpperCase();
-      if (!["OPEN", "MERGED", "CLOSED"].includes(state)) {
-        report.errors.push({ task: t.id, url, error: `unrecognized PR state ${state}` });
-        context.push(`${url}: unavailable (unknown state)`);
-        continue;
-      }
+      const { state } = r.pr;
       const at = (state === "MERGED" ? r.pr.mergedAt : r.pr.closedAt) ?? "";
       context.push(`${url}: ${state === "CLOSED" ? "closed without merging" : state.toLowerCase()}${at ? ` on ${at.slice(0, 10)}` : ""}`);
       if (state !== "OPEN") terminal.push({ url, state: state === "MERGED" ? "merged" : "closed", at });

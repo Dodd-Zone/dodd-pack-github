@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The pack's manifest against the core's pack host: it parses as dodd.pack/1, the gate reports the
-// pack active inside host.core and holds it outside, every part of the three modules is declared,
+// pack active inside host.core and holds it outside, every part of the two modules is declared,
 // and the built jobs load the core and run in a disposable workspace. Needs dist/ built first
 // (`node scripts/build.mjs build --core <core>`). DODD_CORE_ROOT names the core checkout.
 //
@@ -44,7 +44,7 @@ check("package.json ships dodd.pack.yaml", pkg.files?.includes("dodd.pack.yaml")
 for (const c of m.contributions ?? []) check(`contribution ${c.id}: entry ${c.entry} exists`, fs.existsSync(path.join(PACK, c.entry)), "build dist/ first");
 for (const c of m.contributions ?? []) for (const f of c.files ?? []) check(`contribution ${c.id}: listed file ${f} exists`, fs.existsSync(path.join(PACK, f)), "build dist/ first");
 const types = (m.contributions ?? []).map((c) => `${c.type}:${c.id}`).sort().join(",");
-check("declares the provider, the reviews page and both jobs", types === "job:task-pr-drift,job:upstream-watch,page:reviews,provider:github-provider", types);
+check("declares the provider and both jobs, and no page", types === "job:task-pr-drift,job:upstream-watch,provider:github-provider", types);
 const internals = YAML.parse(manifestText)["x-core-internals"];
 for (const script of internals?.scripts ?? []) check(`core file ${script} exists`, fs.existsSync(path.join(CORE, script)));
 
@@ -53,7 +53,7 @@ const ws = fs.mkdtempSync(path.join(os.tmpdir(), "github-pack-contract-"));
 try {
   const moduleRoot = path.join(PACK, "modules");
   const modules = fs.readdirSync(moduleRoot).filter((n) => fs.existsSync(path.join(moduleRoot, n, "dodd.module.yaml"))).sort();
-  check("the pack has the three modules", modules.join(",") === "github,github-reviews,upstream-watch", modules.join(","));
+  check("the pack has the two modules", modules.join(",") === "github,upstream-watch", modules.join(","));
   const packGate = (version) => gatePacks({ workspaceRoot: ws, coreRoot: CORE, coreVersion: version, modules: modules.map((name) => ({ name, root: moduleRoot })) });
   for (const [version, supported] of [
     ["0.53.0", false],
@@ -90,7 +90,6 @@ try {
   // Every module: each declared part loads and nothing the host would run is undeclared.
   const expected = {
     github: { provider: true, jobs: "task-pr-drift", pages: "" },
-    "github-reviews": { provider: false, jobs: "", pages: "reviews" },
     "upstream-watch": { provider: false, jobs: "upstream-watch", pages: "" },
   };
   for (const name of modules) {
@@ -123,25 +122,54 @@ try {
   const drift = run("pr-drift-cli.mjs");
   check("task-pr-drift runs against this core", drift.status === 0 && /task-pr-drift: 0 open task/.test(drift.stdout), `${drift.status} ${drift.stderr}${drift.stdout}`);
 
-  // A valid content directory ensures that accepting either retired name would run the job.
-  const legacyWorkspace = path.join(ws, "legacy-only");
-  fs.mkdirSync(path.join(legacyWorkspace, "content"), { recursive: true });
-  const legacyEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(DODD|JARVIS)_/i.test(key)));
-  const legacy = spawnSync(process.execPath, [path.join(PACK, "dist", "pr-drift-cli.mjs")], {
-    cwd: legacyWorkspace, encoding: "utf8", windowsHide: true, timeout: 60_000,
-    env: { ...legacyEnv, JARVIS_WORKSPACE_ROOT: legacyWorkspace, JARVIS_HOME: legacyWorkspace },
-  });
-  check("task-pr-drift rejects legacy-only workspace names with a clean diagnostic",
-    !legacy.error && legacy.signal === null && legacy.status === 1 && legacy.stdout === ""
-      && legacy.stderr.trim() === "task-pr-drift: no workspace (DODD_WORKSPACE_ROOT or DODD_HOME with a content/ folder)",
-    `${legacy.status} ${legacy.error ?? legacy.stderr}${legacy.stdout}`);
-  const remaining = fs.readdirSync(legacyWorkspace, { recursive: true });
-  check("task-pr-drift leaves the legacy-only workspace untouched",
-    remaining.length === 1 && remaining[0] === "content" && fs.statSync(path.join(legacyWorkspace, "content")).isDirectory(),
-    JSON.stringify(remaining));
-
   const watch = run("upstream-watch.mjs", ["status"]);
   check("upstream-watch loads this core's files and reads its watchlist", watch.status === 0 && /sample/.test(watch.stdout), `${watch.status} ${watch.stderr}${watch.stdout}`);
+
+  // A whole watch with a stand-in for gh: FAKE_HEAD is the upstream's newest commit, and FAKE_DURING a
+  // command somebody gives in another window while this one asks GitHub (FAKE_NEXT: the newest commit then).
+  fs.writeFileSync(path.join(workspace, "folder.yaml"), "entries:\n  - id: folder\n    artifact: docs/sample.md\n    kind: doc\n    upstream:\n      - { repo: example/example, branch: main, paths: ['docs/'] }\n");
+  fs.writeFileSync(path.join(workspace, "acked.yaml"), "entries:\n  - id: acked\n    artifact: docs/sample.md\n    kind: doc\n    upstream:\n      - { repo: example/example, branch: main, paths: ['docs/**'] }\n");
+  fs.writeFileSync(path.join(workspace, "gh.cjs"), `const cp = require("node:child_process");
+const real = cp.execFileSync;
+cp.execFileSync = (file, args, opts) => {
+  if (file !== "gh") return real(file, args, opts);
+  if (args[1].includes("/compare/")) return JSON.stringify({ status: "ahead", total_commits: 1, html_url: "https://github.com/example/example", files: [{ filename: "docs/guide.md", status: "modified" }], commits: [{ sha: process.env.FAKE_HEAD, subject: "x" }] });
+  if (process.env.FAKE_DURING) real(process.execPath, [process.argv[1], ...process.env.FAKE_DURING.split(" ")], { env: { ...process.env, FAKE_DURING: "", FAKE_HEAD: process.env.FAKE_NEXT || process.env.FAKE_HEAD }, stdio: "ignore" });
+  return JSON.stringify({ sha: process.env.FAKE_HEAD, date: "2026-12-01T00:00:00Z" });
+};
+require("node:module").syncBuiltinESMExports();
+`);
+  const watchEnv = { ...env, DODD_MODULE_CONFIG: JSON.stringify({ watchlist: "folder.yaml" }), NODE_OPTIONS: `--require ${JSON.stringify(path.join(workspace, "gh.cjs"))}` };
+  const watchWith = (args, extra = {}) => spawnSync(process.execPath, [path.join(PACK, "dist", "upstream-watch.mjs"), ...args], { cwd: workspace, env: { ...watchEnv, ...extra }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
+  watchWith(["run"], { FAKE_HEAD: "a".repeat(40) });
+  const found = watchWith(["run"], { FAKE_HEAD: "b".repeat(40) });
+  check("upstream-watch: a watched folder, docs/, means everything in it", found.status === 0 && / pending=1 /.test(found.stdout), `${found.status} ${found.stderr}${found.stdout}`);
+  const other = { DODD_MODULE_CONFIG: JSON.stringify({ watchlist: "acked.yaml" }) };
+  watchWith(["run"], { ...other, FAKE_HEAD: "a".repeat(40) });
+  watchWith(["run"], { ...other, FAKE_HEAD: "b".repeat(40) });
+  const waiting = watchWith(["status"], other);
+  watchWith(["run"], { ...other, FAKE_HEAD: "b".repeat(40), FAKE_DURING: "ack acked" });
+  const acked = watchWith(["status"], other);
+  check("upstream-watch: an ack given while a run is going stays", /acked.* pending /.test(waiting.stdout) && /acked.* clean /.test(acked.stdout), `${acked.status} ${acked.stderr}${acked.stdout}`);
+  const entry = (id) => `  - id: ${id}\n    artifact: docs/sample.md\n    kind: doc\n    upstream:\n      - { repo: example/example, branch: main, paths: ['docs/'] }\n`;
+  fs.writeFileSync(path.join(workspace, "two.yaml"), `entries:\n${entry("one")}${entry("two")}`);
+  const two = (args, head, extra = {}) => watchWith(args, { DODD_MODULE_CONFIG: JSON.stringify({ watchlist: "two.yaml" }), FAKE_HEAD: head.repeat(40), ...extra });
+  two(["run"], "a");
+  two(["run"], "b");
+  const bothWait = two(["status"], "b");
+  // A lock that a stopped command left behind does not hold the next one up.
+  const lock = path.join(workspace, ".dodd", "cache", "upstream", "state.lock");
+  fs.writeFileSync(lock, JSON.stringify({ pid: 1, at: new Date(Date.now() - 120_000).toISOString() }));
+  two(["ack", "one"], "b", { FAKE_DURING: "ack two" });
+  const bothDone = two(["status"], "b");
+  check("upstream-watch: of two acks at once both stay", /one@.* pending /.test(bothWait.stdout) && /two@.* pending /.test(bothWait.stdout) && /one@.* clean /.test(bothDone.stdout) && /two@.* clean /.test(bothDone.stdout) && !fs.existsSync(lock), `${bothDone.stderr}${bothDone.stdout}`);
+  two(["ack", "two"], "b");
+  two(["ack", "one"], "b", { FAKE_DURING: "run", FAKE_NEXT: "c".repeat(40) });
+  const runInside = two(["status"], "c");
+  check("upstream-watch: what a run finds while an ack is given stays", /one@.* clean /.test(runInside.stdout) && /two@.* pending /.test(runInside.stdout), `${runInside.stderr}${runInside.stdout}`);
+  fs.writeFileSync(path.join(workspace, ".dodd", "cache", "upstream", "state.json"), "{");
+  const damaged = watchWith(["run"], { FAKE_HEAD: "b".repeat(40) });
+  check("upstream-watch: a damaged state file is named, with what to do", damaged.status !== 0 && /state\.json cannot be read.*Move it aside/s.test(damaged.stderr), damaged.stderr);
 } finally {
   fs.rmSync(ws, { recursive: true, force: true });
 }

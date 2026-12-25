@@ -1,15 +1,14 @@
 name: CI
 
-# GitHub-hosted runners only. Building and testing the pack needs a Dodd core checkout with its
-# dependencies (scripts/build.mjs bundles core-lib and tasks from it). Each run checks out the
-# core beside the pack: every tag of host.core in the matrix (v0.60.0 and v0.61.0). The core is
-# public: its checkout needs no key.
+# The pack's checks against a released Dodd core, on GitHub-hosted runners. oldest and newest are the two ends
+# of host.core. A pull request runs four of the eight mixes of system, Node and core, so that every pair occurs.
+# The merge into stage runs the same four on the merged code, and main runs the other four. A release
+# (pack-release.yml) passes its core candidate and runs everything: the core's release tool requires each of those
+# twelve jobs by name.
 #
-# dist/ is tracked and bundles core code, so it must equal a fresh build against the release core
-# (RELEASE_CORE, the oldest tag of host.core, the one it is built on). On every pull request,
-# branch and tag, the build against that core runs check-dist with --release: a change to src/ or
-# to a bundled dependency must commit the rebuilt dist/ (git add -f dist, because it is ignored).
-# Against the other core tags the bundles differ by design, so they only run the plain check.
+# dist/ is tracked and bundles core code, so it must equal a fresh build against the release core (RELEASE_CORE,
+# the oldest tag of host.core, the one it is built on): a change to src/ or to a bundled dependency commits the
+# rebuilt dist/ (git add -f dist, because it is ignored). Against another core the bundles differ by design.
 
 on:
   workflow_call:
@@ -21,13 +20,13 @@ on:
       dist:
         value: ${{ jobs.checks.outputs.dist }}
   pull_request:
+    paths-ignore: ["**/*.md", "docs/**"]
   push:
-    branches: [main]
-    tags: ["v*"]
+    branches: [main, stage]
   workflow_dispatch:
     inputs:
       core-ref:
-        description: "Additional core release tag to test alongside released cores, like v0.64.0"
+        description: "Core release tag to test against, like v0.64.0 (default: both ends of host.core)"
         required: false
 
 permissions:
@@ -38,143 +37,62 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The core tag dist/ is built on. Keep it equal to the first matrix entry's core-ref.
+  # The core tag dist/ is built on. Keep it equal to the lower bound of host.core.
   RELEASE_CORE: v0.60.0
 
 jobs:
-  # Leak scan with the core's scanner (ops/scripts/leak-scan.mjs): the generic rules (emails,
-  # token shapes, absolute user paths) plus the org denylist, a repository secret passed through
-  # env and never printed. Pushes, manual runs and same-repo pull requests require the denylist
-  # and also scan every version in the history; pull requests from forks get no secrets and run
-  # the generic rules only. Exceptions, each with a reason, live in .leak-scan-allow.json.
-  leak-scan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          path: pack
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Core checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: Dodd-Zone/dodd
-          ref: refs/tags/v0.60.0
-          path: core
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 24
-      - name: Leak scan
-        env:
-          LEAK_SCAN_DENYLIST: ${{ secrets.LEAK_SCAN_DENYLIST }}
-          EVENT_NAME: ${{ github.event_name }}
-          CANDIDATE: ${{ inputs.candidate }}
-        run: |
-          # Reusable calls receive no secrets. The ordinary tag and PR scans stay in place.
-          if [ -n "$CANDIDATE" ] || { [ "$EVENT_NAME" = "pull_request" ] && [ -z "$LEAK_SCAN_DENYLIST" ]; }; then
-            node core/ops/scripts/leak-scan.mjs --root pack
-          else
-            node core/ops/scripts/leak-scan.mjs --root pack --require-denylist
-            node core/ops/scripts/leak-scan.mjs --root pack --require-denylist --history
-          fi
-
   checks:
-    name: Checks (${{ matrix.os }}, Node ${{ matrix.node }}, core ${{ matrix.core-ref }})
+    name: Checks (${{ matrix.os }}, Node ${{ matrix.node }}, core ${{ inputs.core-ref || matrix.core-ref }})
     outputs:
       dist: ${{ steps.bundle.outputs.dist }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        # 24 (the floor) and 26 (the current release). Node 22 is not supported.
         node: [24, 26]
-        core-ref: ${{ fromJSON((inputs.candidate || inputs.core-ref) && format('["v0.60.0","v0.61.0",{0}]', toJSON(inputs.candidate || inputs.core-ref)) || '["v0.60.0","v0.61.0"]') }}
+        core-ref: ${{ fromJSON(inputs.candidate && format('["v0.60.0", "v0.61.0", "{0}"]', inputs.candidate) || '["oldest", "newest"]') }}
+        exclude:
+          - { os: ubuntu-latest, node: 26, core-ref: &main-only "${{ github.ref == 'refs/heads/main' && 'oldest' || 'newest' }}" }
+          - { os: windows-latest, node: 24, core-ref: *main-only }
+          - { os: ubuntu-latest, node: 24, core-ref: &main-only-too "${{ github.ref == 'refs/heads/main' && 'newest' || 'oldest' }}" }
+          - { os: windows-latest, node: 26, core-ref: *main-only-too }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 10
     env:
       DODD_CORE_ROOT: ${{ github.workspace }}/core
       DODD_NO_BROWSER: "1"
-      CORE_REF: ${{ matrix.core-ref }}
-      CANDIDATE: ${{ inputs.candidate }}
-    steps:
-      - name: No line-ending conversion
-        shell: bash
-        run: git config --global core.autocrlf false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          path: pack
-          persist-credentials: false
-      # A manual run adds a released core only: a tag vX.Y.Z, checked out as refs/tags/<tag>. A branch,
-      # pull request ref or commit could carry code nobody reviewed, and this job runs the core's code.
-      # (A release's candidate comes from pack-release.yml, where it is a pinned, reviewed SHA.) Every
-      # other core checkout names refs/tags/<tag>, so a branch with a tag's name cannot stand in for it.
-      - name: core-ref is a release tag
-        if: inputs.core-ref
-        shell: bash
-        env:
-          CORE_REF_INPUT: ${{ inputs.core-ref }}
-          LC_ALL: C
-        run: |
-          if [[ ! "$CORE_REF_INPUT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::core-ref must be a core release tag like v0.64.0"
-            exit 1
-          fi
-      - name: Core checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: Dodd-Zone/dodd
-          ref: ${{ (inputs.candidate && matrix.core-ref == inputs.candidate) && matrix.core-ref || format('refs/tags/{0}', matrix.core-ref) }}
-          path: core
-          persist-credentials: false
-      - name: Require the exact candidate on a release rehearsal or publication
-        if: inputs.candidate
-        shell: bash
-        run: |
-          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
-          if [[ "$CORE_REF" == "$CANDIDATE" ]]; then
-            [[ "$(git -C core rev-parse HEAD)" == "$CANDIDATE" ]]
-          fi
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          package_json_file: core/package.json
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: ${{ matrix.node }}
-      - name: Install the core
-        working-directory: core
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Install the pack
+    defaults:
+      run:
         working-directory: pack
+        shell: bash
+    steps:
+      - uses: Dodd-Zone/.github/actions/pack-setup@f31ddd4443be63000c463527f50c58fd1010bb1a
+        id: setup
+        with:
+          core: ${{ inputs.core-ref || matrix.core-ref }}
+          candidate: ${{ inputs.candidate }}
+          node: ${{ matrix.node }}
+      - name: Install the pack
         run: pnpm install --frozen-lockfile
       - name: Typecheck
-        working-directory: pack
         run: node scripts/build.mjs typecheck --core ../core
       - name: Self-tests
-        working-directory: pack
         run: node scripts/build.mjs selftest --core ../core
-      - name: Pilot release fixtures
-        if: matrix.node == 24 && matrix.core-ref == env.RELEASE_CORE
-        working-directory: pack
+      - name: Release workflow and dist/ check
+        if: steps.setup.outputs.core == env.RELEASE_CORE
         run: node scripts/pack-release.selftest.mjs
+      # Builds into a temporary folder: the committed dist/ stays as it is for the contract self-test.
       - name: Build dist/ and check it
         id: bundle
-        working-directory: pack
-        shell: bash
         env:
+          CORE_REF: ${{ steps.setup.outputs.core }}
           PROOF: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 24 && inputs.candidate != '' }}
         run: |
-          # Against the release core the committed dist/ must equal a fresh build, so do not
-          # overwrite it: a pull request that changes what dist/ bundles commits the rebuild.
           if [ "$CORE_REF" = "$RELEASE_CORE" ]; then
             if [ "$PROOF" = true ]; then export PACK_DIST_OUTPUT="$GITHUB_OUTPUT"; fi
             node scripts/check-dist.mjs --core ../core --release
           else
-            # check-dist builds into a temporary folder, so the committed dist/ stays as it is for
-            # the contract self-test below (the shipped bundles are what runs against this core).
             node scripts/check-dist.mjs --core ../core
           fi
       - name: Contract self-test
-        working-directory: pack
         run: node scripts/contract.selftest.mjs

@@ -14,10 +14,14 @@ import {
   listDecisions,
   openTaskStore,
   answerAndDeliver,
+  answerPreconditionOf,
   askDecision,
+  claimAnswer,
+  deliverTaskAnswer,
+  listComments,
+  taskResolver,
 } from "@dodd/tasks";
-import * as core from "@dodd/tasks";
-import { canonicalPrUrl, checkPrDrift, prUrlsOf, type PrLookup } from "./pr-drift.ts";
+import { canonicalPrUrl, checkPrDrift, prUrlsOf, type PrLookup, type PrState } from "./pr-drift.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 let pass = 0;
@@ -87,6 +91,7 @@ try {
   // --- PR URLs ---
   check("canonical PR URL drops /files, query and fragment", canonicalPrUrl("https://github.com/acme/depsight/pull/302/files?x=1#c") === "https://github.com/acme/depsight/pull/302" && canonicalPrUrl("[[a-mission]]") === null);
   const userinfoUrl = "https://me" + "@" + "github.com/a/b/pull/1";
+  check("canonical PR URL drops every page of a pull request", ["files", "changes", "commits", "checks", "commits/0123456789abcdef0123456789abcdef01234567", "changes/0123456789abcdef0123456789abcdef01234567", "files/01234567..89abcdef"].every((page) => canonicalPrUrl(`https://github.com/a/b/pull/1/${page}`) === "https://github.com/a/b/pull/1"));
   check("canonical PR URL refuses partial numbers, userinfo, hostile hosts and arbitrary suffixes", ["https://github.com/a/b/pull/12oops", "https://github.com/a/b/pull/0", userinfoUrl, "https://github.com.evil/a/b/pull/1", "https://github.com/a/b/pull/1/anything", "https://github.com:444/a/b/pull/1"].every((u) => canonicalPrUrl(u) === null));
   check("canonical PR URL normalizes owner and repo case", canonicalPrUrl("https://GITHUB.COM/Acme/Repo/pull/2/") === "https://github.com/acme/repo/pull/2");
   check("PRs of a task: pr first, then links, no duplicates", JSON.stringify(prUrlsOf({ pr: "https://github.com/a/b/pull/1", links: ["[[m]]", "https://github.com/a/b/pull/1/files", "https://github.com/a/c/pull/2", "https://jira.example/browse/X-1"] })) === JSON.stringify(["https://github.com/a/b/pull/1", "https://github.com/a/c/pull/2"]));
@@ -99,7 +104,7 @@ try {
   const nonGithub = store.create({ title: "GitLab PR", pr: "https://gitlab.example/x/-/merge_requests/3" });
   void finished;
   void nonGithub;
-  const states: Record<string, { state: string; mergedAt?: string | null; closedAt?: string | null }> = {
+  const states: Record<string, PrState> = {
     "https://github.com/acme/depsight/pull/302": { state: "MERGED", mergedAt: "2026-11-05T11:21:00Z", closedAt: "2026-11-05T11:21:00Z" },
     "https://github.com/acme/k8s/pull/2819": { state: "CLOSED", mergedAt: null, closedAt: "2026-11-04T13:58:00Z" },
     "https://github.com/acme/r/pull/9": { state: "OPEN" },
@@ -127,30 +132,17 @@ try {
   const r3 = checkPrDrift(store, stateDir, lookup);
   check("an answered question is not asked again", r3.findings.length === 0 && listDecisions(stateDir).length === 2);
   check("the answer lands in the task's notes, status unchanged", store.get(merged.id)!.body.includes("Keep open; acceptance work remains") && store.get(merged.id)!.status === "doing" && !!getDecision(stateDir, qMerged!.id)?.delivered_at);
-  // Core 0.51 numbered answers (the Needs you buttons): the answer arrives as one
-  // task comment, the notes stay as they were, and the check does not ask again.
-  // Older cores lack these exports; the legacy path above still covers them.
-  const numbered = core as unknown as Record<string, ((...args: never[]) => unknown) | undefined>;
-  if (numbered.claimAnswer && numbered.deliverTaskAnswer && numbered.taskResolver && numbered.answerPreconditionOf && numbered.listComments) {
-    const api = core as unknown as {
-      claimAnswer: (s: string, id: string, input: unknown, opts: unknown) => unknown;
-      deliverTaskAnswer: (ctx: { stateDir: string; contentDir: string }, id: string) => { status: string };
-      taskResolver: (store: unknown) => unknown;
-      answerPreconditionOf: (q: unknown) => string;
-      listComments: (contentDir: string, taskId: string) => { decision?: { id: string } }[];
-    };
-    const notes = store.get(closedPr.id)!.body;
-    api.claimAnswer(stateDir, qClosed!.id, { expected: api.answerPreconditionOf(getDecision(stateDir, qClosed!.id)), requestId: "pr-drift-claim-1", choice: "Close the task" }, { resolveTask: api.taskResolver(store) });
-    const delivery = api.deliverTaskAnswer({ stateDir, contentDir }, qClosed!.id);
-    const r4 = checkPrDrift(store, stateDir, lookup);
-    check("a numbered answer arrives once as a task comment and is not asked again",
-      delivery.status === "written" && api.listComments(contentDir, closedPr.id).filter((c) => c.decision?.id === qClosed!.id).length === 1 &&
-      store.get(closedPr.id)!.body === notes && store.get(closedPr.id)!.status === "todo" && r4.findings.length === 0 && !!getDecision(stateDir, qClosed!.id)?.delivered_at &&
-      listDecisions(stateDir).length === 2 && listDecisions(stateDir, { open: true }).length === 0,
-      JSON.stringify({ delivery, r4 }));
-  } else {
-    console.log("SKIP numbered answers: this core predates them");
-  }
+  // Numbered answers (the Needs you buttons): the answer arrives as one task comment,
+  // the notes stay as they were, and the check does not ask again.
+  const notes = store.get(closedPr.id)!.body;
+  claimAnswer(stateDir, qClosed!.id, { expected: answerPreconditionOf(getDecision(stateDir, qClosed!.id)!), requestId: "pr-drift-claim-1", choice: "Close the task" }, { resolveTask: taskResolver(store) });
+  const delivery = deliverTaskAnswer({ stateDir, contentDir }, qClosed!.id);
+  const r4 = checkPrDrift(store, stateDir, lookup);
+  check("a numbered answer arrives once as a task comment and is not asked again",
+    delivery.status === "written" && listComments(contentDir, closedPr.id).filter((c) => c.decision?.id === qClosed!.id).length === 1 &&
+    store.get(closedPr.id)!.body === notes && store.get(closedPr.id)!.status === "todo" && r4.findings.length === 0 && !!getDecision(stateDir, qClosed!.id)?.delivered_at &&
+    listDecisions(stateDir).length === 2 && listDecisions(stateDir, { open: true }).length === 0,
+    JSON.stringify({ delivery, r4 }));
   const missing = checkPrDrift(store, stateDir, () => ({ ok: false, missing: true, error: "spawn gh ENOENT" }));
   check("without gh the check stops and says so", missing.ghMissing && missing.findings.length === 0);
 
@@ -202,7 +194,7 @@ try {
     const c = "https://github.com/acme/r/pull/3";
     const grouped = s3.create({ title: "Code done, manual validation remains", status: "waiting", waiting_on: "Hosted release acceptance", pr: a, links: [b, c] });
     const shared = s3.create({ title: "Separate acceptance for the same code", pr: a });
-    const current: Record<string, { state: string; mergedAt?: string; closedAt?: string }> = {
+    const current: Record<string, PrState> = {
       [a]: { state: "MERGED", mergedAt: "2026-11-05T10:00:00Z" },
       [b]: { state: "CLOSED", closedAt: "2026-11-05T11:00:00Z" },
       [c]: { state: "OPEN" },

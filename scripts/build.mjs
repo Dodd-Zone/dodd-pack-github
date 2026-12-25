@@ -82,7 +82,6 @@ if (action === "build") {
     entryPoints: {
       index: "src/index.ts",
       install: "src/install-cli.ts",
-      refresh: "src/refresh-cli.ts",
       "pr-drift": "src/pr-drift.ts",
       "pr-drift-cli": "src/pr-drift-cli.ts",
       "upstream-watch": "src/upstream-watch.mjs",
@@ -135,10 +134,10 @@ if (action === "build") {
       if (action !== "selftest") throw new Error(`Unknown build action: ${action}`);
       await build({
         ...esm,
-        entryPoints: ["src/selftest.ts", "src/pr-drift.selftest.ts", "src/pr-drift-cli.ts"],
+        entryPoints: ["src/selftest.ts", "src/table.selftest.ts", "src/pr-drift.selftest.ts", "src/pr-drift-cli.ts"],
         outdir: temporary,
       });
-      for (const test of ["selftest", "pr-drift.selftest"]) {
+      for (const test of ["selftest", "table.selftest", "pr-drift.selftest"]) {
         execFileSync(process.execPath, [path.join(temporary, `${test}.mjs`)], { stdio: "inherit" });
       }
     }

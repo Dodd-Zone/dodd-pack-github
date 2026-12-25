@@ -218,8 +218,9 @@ Questions and bugs go to [issues](https://github.com/Dodd-Zone/dodd-pack-github/
 
 ## Release rehearsal
 
-CI always tests released core v0.60.0 and v0.61.0. The optional manual
-`core-ref` adds a test leg. A release caller supplies the exact reviewed
+CI always tests the oldest release of `host.core` (v0.60.0), the newest released
+core in that range, and v0.61.0, which the core's release batch requires. The
+optional manual `core-ref` adds a test leg. A release caller supplies the exact reviewed
 candidate SHA. Only v0.60.0 builds the byte comparison baseline. One Linux
 Node 24 job exports the SHA-256 of the sorted fresh bundle inventory through
 the [matrix output](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idoutputs).

@@ -2,8 +2,8 @@ name: CI
 
 # GitHub-hosted runners only. Building and testing the pack needs a Dodd core checkout with its
 # dependencies (scripts/build.mjs bundles core-lib and tasks from it). Each run checks out the
-# core beside the pack: every tag of host.core in the matrix (v0.60.0 and v0.61.0). The core is
-# public: its checkout needs no key.
+# core beside the pack: the oldest release of host.core and the newest released one in it, plus
+# v0.61.0. The core is public: its checkout needs no key.
 #
 # dist/ is tracked and bundles core code, so it must equal a fresh build against the release core
 # (RELEASE_CORE, the oldest tag of host.core, the one it is built on). On every pull request,
@@ -38,7 +38,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The core tag dist/ is built on. Keep it equal to the first matrix entry's core-ref.
+  # The core tag dist/ is built on. Keep it equal to the lower bound of host.core.
   RELEASE_CORE: v0.60.0
 
 jobs:
@@ -80,7 +80,32 @@ jobs:
             node core/ops/scripts/leak-scan.mjs --root pack --require-denylist --history
           fi
 
+  # The core releases the checks run on: the oldest of host.core and the newest released one in it
+  # (scripts/core-matrix.mjs), so the next release needs no edit here.
+  cores:
+    name: Core versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      list: ${{ steps.cores.outputs.list }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Self-test of the core list
+        run: node scripts/core-matrix.selftest.mjs
+      # v0.61.0 stays beside the two ends: the core's release batch (ops/scripts/lib/pack-github.mjs)
+      # requires its checks by name from this pack. Drop it here once the batch no longer does.
+      - name: Core list from host.core
+        id: cores
+        env:
+          EXTRA_CORE: ${{ inputs.candidate || inputs.core-ref }}
+        run: |
+          list="$(node scripts/core-matrix.mjs v0.61.0 "$EXTRA_CORE")"
+          echo "$list" | tee -a "$GITHUB_OUTPUT"
+
   checks:
+    needs: cores
     name: Checks (${{ matrix.os }}, Node ${{ matrix.node }}, core ${{ matrix.core-ref }})
     outputs:
       dist: ${{ steps.bundle.outputs.dist }}
@@ -90,7 +115,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         # 24 (the floor) and 26 (the current release). Node 22 is not supported.
         node: [24, 26]
-        core-ref: ${{ fromJSON((inputs.candidate || inputs.core-ref) && format('["v0.60.0","v0.61.0",{0}]', toJSON(inputs.candidate || inputs.core-ref)) || '["v0.60.0","v0.61.0"]') }}
+        core-ref: ${{ fromJSON(needs.cores.outputs.list) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:

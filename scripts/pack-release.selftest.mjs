@@ -12,8 +12,12 @@ const ci = YAML.parse(read(".github/workflows/ci.yml"));
 const pilot = YAML.parse(read("docs/fixtures/pack-release.yml"));
 assert.equal(ci.on.workflow_call.inputs.candidate.required, true);
 const matrix = ci.jobs.checks.strategy.matrix;
-assert.match(matrix["core-ref"], /"v0\.60\.0","v0\.61\.0",\{0\}/);
-assert.match(matrix["core-ref"], /toJSON\(inputs.candidate/);
+// The two ends of host.core come from scripts/core-matrix.mjs. The core's release batch also
+// requires v0.61.0 and the candidate.
+assert.equal(matrix["core-ref"], "$" + "{{ fromJSON(needs.cores.outputs.list) }}");
+const cores = ci.jobs.cores.steps.find((step) => step.id === "cores");
+assert.match(cores.run, /core-matrix\.mjs v0\.61\.0 "\$EXTRA_CORE"/);
+assert.match(cores.env.EXTRA_CORE, /inputs\.candidate \|\| inputs\.core-ref/);
 assert.equal(ci.env.RELEASE_CORE, "v0.60.0");
 assert.equal(pilot.jobs.test.uses, "./.github/workflows/ci.yml");
 for (const job of [pilot.jobs.release, pilot.jobs.rehearse]) {
@@ -80,7 +84,7 @@ try {
   write("dist/index.mjs", "index.mjs");
   write("dist/obsolete.mjs", "obsolete");
   test(false);
-  console.log("ok: candidate plus both releases, dry-run permissions, fresh proof, stale and obsolete committed files");
+  console.log("ok: candidate plus the releases, dry-run permissions, fresh proof, stale and obsolete committed files");
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

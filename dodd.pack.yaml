@@ -2,9 +2,9 @@ schema: dodd.pack/1
 id: github
 version: 0.3.5
 label: GitHub
-description: GitHub review requests, authored pull requests and assigned issues in Dodd's Inbound and brief, a standalone review queue page, a task PR-drift job and an upstream watch job. Reads GitHub through the gh CLI.
+description: GitHub review requests, authored pull requests and assigned issues in Dodd's Inbound and brief, a task PR-drift job and an upstream watch job. Reads GitHub through the gh CLI.
 packApi: 1
-# Tested on core 0.60.0, a core 0.61 development build and 0.63.0. The provider and the PR-drift job are
+# Tested on core 0.60.0, 0.61.0, 0.63.0 and 0.66.0. The provider and the PR-drift job are
 # bundled with the core code they use; the upstream-watch job loads the core files listed
 # under x-core-internals by path.
 host:
@@ -12,15 +12,13 @@ host:
 requires:
   capabilities: []
 contributions:
-  # The Inbound reader and renderer, and the Today attention row (module github). dist/ is
+  # The Inbound reader and renderer, and the pull requests row of the brief (module github). dist/ is
   # tracked: every change to what it bundles commits the rebuild (git add -f dist), CI compares
   # it to a fresh build on every pull request, and every job and the installer run from it.
   - id: github-provider
     type: provider
     entry: dist/provider.cjs
     files: [dist/, modules/github/dodd.module.yaml]
-  # The standalone review queue page (module github-reviews).
-  - { id: reviews, type: page, entry: modules/github-reviews/dodd.module.yaml }
   - { id: task-pr-drift, type: job, entry: modules/github/jobs/task-pr-drift/config.yaml }
   - id: upstream-watch
     type: job

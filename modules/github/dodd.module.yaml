@@ -12,7 +12,7 @@ contributes:
       order: 10
       reader: provider
       renderer: provider
-  # One "Needs you" row summarising the pull requests awaiting your review.
+  # One row of the brief summarising the pull requests awaiting your review.
   attention:
     - id: reviews
       rule: provider

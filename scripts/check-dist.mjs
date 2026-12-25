@@ -25,7 +25,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const { values } = parseArgs({ options: { core: { type: "string" }, release: { type: "boolean", default: false } } });
 if (!values.core) throw new Error("Pass --core <path to a compatible Dodd core checkout with dependencies installed>.");
 
-const EXPECTED = ["THIRD_PARTY_NOTICES.txt", "index.mjs", "install.mjs", "pr-drift-cli.mjs", "pr-drift.mjs", "provider.cjs", "refresh.mjs", "upstream-watch.mjs"];
+const EXPECTED = ["THIRD_PARTY_NOTICES.txt", "index.mjs", "install.mjs", "pr-drift-cli.mjs", "pr-drift.mjs", "provider.cjs", "upstream-watch.mjs"];
 let failures = 0;
 const check = (name, ok, detail = "") => {
   if (!ok) failures++;
@@ -46,7 +46,7 @@ try {
   const named = new Set();
   const scan = (file) => { for (const m of fs.readFileSync(file, "utf8").matchAll(/dist\/([A-Za-z0-9._-]+)/g)) named.add(m[1]); };
   scan(path.join(root, "dodd.pack.yaml"));
-  for (const dir of ["modules/github", "modules/github-reviews", "modules/upstream-watch"]) {
+  for (const dir of ["modules/github", "modules/upstream-watch"]) {
     for (const f of fs.readdirSync(path.join(root, dir), { recursive: true })) if (/\.ya?ml$/.test(String(f))) scan(path.join(root, dir, String(f)));
   }
   const missing = [...named].filter((n) => !builtFiles.includes(n));

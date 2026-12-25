@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The pack's manifest against the core's pack host: it parses as dodd.pack/1, the gate reports the
-// pack active inside host.core and holds it outside, every part of the three modules is declared,
+// pack active inside host.core and holds it outside, every part of the two modules is declared,
 // and the built jobs load the core and run in a disposable workspace. Needs dist/ built first
 // (`node scripts/build.mjs build --core <core>`). DODD_CORE_ROOT names the core checkout.
 //
@@ -44,7 +44,7 @@ check("package.json ships dodd.pack.yaml", pkg.files?.includes("dodd.pack.yaml")
 for (const c of m.contributions ?? []) check(`contribution ${c.id}: entry ${c.entry} exists`, fs.existsSync(path.join(PACK, c.entry)), "build dist/ first");
 for (const c of m.contributions ?? []) for (const f of c.files ?? []) check(`contribution ${c.id}: listed file ${f} exists`, fs.existsSync(path.join(PACK, f)), "build dist/ first");
 const types = (m.contributions ?? []).map((c) => `${c.type}:${c.id}`).sort().join(",");
-check("declares the provider, the reviews page and both jobs", types === "job:task-pr-drift,job:upstream-watch,page:reviews,provider:github-provider", types);
+check("declares the provider and both jobs, and no page", types === "job:task-pr-drift,job:upstream-watch,provider:github-provider", types);
 const internals = YAML.parse(manifestText)["x-core-internals"];
 for (const script of internals?.scripts ?? []) check(`core file ${script} exists`, fs.existsSync(path.join(CORE, script)));
 
@@ -53,7 +53,7 @@ const ws = fs.mkdtempSync(path.join(os.tmpdir(), "github-pack-contract-"));
 try {
   const moduleRoot = path.join(PACK, "modules");
   const modules = fs.readdirSync(moduleRoot).filter((n) => fs.existsSync(path.join(moduleRoot, n, "dodd.module.yaml"))).sort();
-  check("the pack has the three modules", modules.join(",") === "github,github-reviews,upstream-watch", modules.join(","));
+  check("the pack has the two modules", modules.join(",") === "github,upstream-watch", modules.join(","));
   const packGate = (version) => gatePacks({ workspaceRoot: ws, coreRoot: CORE, coreVersion: version, modules: modules.map((name) => ({ name, root: moduleRoot })) });
   for (const [version, supported] of [
     ["0.53.0", false],
@@ -90,7 +90,6 @@ try {
   // Every module: each declared part loads and nothing the host would run is undeclared.
   const expected = {
     github: { provider: true, jobs: "task-pr-drift", pages: "" },
-    "github-reviews": { provider: false, jobs: "", pages: "reviews" },
     "upstream-watch": { provider: false, jobs: "upstream-watch", pages: "" },
   };
   for (const name of modules) {

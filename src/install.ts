@@ -5,7 +5,9 @@ import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 
 /** Adds the package root while retaining existing settings and YAML comments. */
 export function installGithub(workspace: string, packageRoot: string, dryRun = false) {
-  const file = path.join(workspace, "dodd.config.yaml");
+  const named = path.join(workspace, "dodd.config.yaml");
+  // A link stays a link: what it points to is written.
+  const file = fs.existsSync(named) ? fs.realpathSync(named) : named;
   const original = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   const document = parseDocument(original);
   if (document.errors.length) throw new Error("Workspace configuration is invalid. Resolve it before installing.");

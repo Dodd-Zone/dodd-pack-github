@@ -124,6 +124,36 @@ try {
 
   const watch = run("upstream-watch.mjs", ["status"]);
   check("upstream-watch loads this core's files and reads its watchlist", watch.status === 0 && /sample/.test(watch.stdout), `${watch.status} ${watch.stderr}${watch.stdout}`);
+
+  // A whole watch with a stand-in for gh: FAKE_HEAD is the upstream's newest commit, and with
+  // FAKE_ACK the owner acknowledges in another window while the run asks GitHub.
+  fs.writeFileSync(path.join(workspace, "folder.yaml"), "entries:\n  - id: folder\n    artifact: docs/sample.md\n    kind: doc\n    upstream:\n      - { repo: example/example, branch: main, paths: ['docs/'] }\n");
+  fs.writeFileSync(path.join(workspace, "acked.yaml"), "entries:\n  - id: acked\n    artifact: docs/sample.md\n    kind: doc\n    upstream:\n      - { repo: example/example, branch: main, paths: ['docs/**'] }\n");
+  fs.writeFileSync(path.join(workspace, "gh.cjs"), `const cp = require("node:child_process");
+const real = cp.execFileSync;
+cp.execFileSync = (file, args, opts) => {
+  if (file !== "gh") return real(file, args, opts);
+  if (args[1].includes("/compare/")) return JSON.stringify({ status: "ahead", total_commits: 1, html_url: "https://github.com/example/example", files: [{ filename: "docs/guide.md", status: "modified" }], commits: [{ sha: process.env.FAKE_HEAD, subject: "x" }] });
+  if (process.env.FAKE_ACK) real(process.execPath, [process.argv[1], "ack", "acked"], { env: { ...process.env, FAKE_ACK: "" }, stdio: "ignore" });
+  return JSON.stringify({ sha: process.env.FAKE_HEAD, date: "2026-12-01T00:00:00Z" });
+};
+require("node:module").syncBuiltinESMExports();
+`);
+  const watchEnv = { ...env, DODD_MODULE_CONFIG: JSON.stringify({ watchlist: "folder.yaml" }), NODE_OPTIONS: `--require ${JSON.stringify(path.join(workspace, "gh.cjs"))}` };
+  const watchWith = (args, extra = {}) => spawnSync(process.execPath, [path.join(PACK, "dist", "upstream-watch.mjs"), ...args], { cwd: workspace, env: { ...watchEnv, ...extra }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
+  watchWith(["run"], { FAKE_HEAD: "a".repeat(40) });
+  const found = watchWith(["run"], { FAKE_HEAD: "b".repeat(40) });
+  check("upstream-watch: a watched folder, docs/, means everything in it", found.status === 0 && / pending=1 /.test(found.stdout), `${found.status} ${found.stderr}${found.stdout}`);
+  const other = { DODD_MODULE_CONFIG: JSON.stringify({ watchlist: "acked.yaml" }) };
+  watchWith(["run"], { ...other, FAKE_HEAD: "a".repeat(40) });
+  watchWith(["run"], { ...other, FAKE_HEAD: "b".repeat(40) });
+  const waiting = watchWith(["status"], other);
+  watchWith(["run"], { ...other, FAKE_HEAD: "b".repeat(40), FAKE_ACK: "1" });
+  const acked = watchWith(["status"], other);
+  check("upstream-watch: an ack given while a run is going stays", /acked.* pending /.test(waiting.stdout) && /acked.* clean /.test(acked.stdout), `${acked.status} ${acked.stderr}${acked.stdout}`);
+  fs.writeFileSync(path.join(workspace, ".dodd", "cache", "upstream", "state.json"), "{");
+  const damaged = watchWith(["run"], { FAKE_HEAD: "b".repeat(40) });
+  check("upstream-watch: a damaged state file is named, with what to do", damaged.status !== 0 && /state\.json cannot be read.*Move it aside/s.test(damaged.stderr), damaged.stderr);
 } finally {
   fs.rmSync(ws, { recursive: true, force: true });
 }

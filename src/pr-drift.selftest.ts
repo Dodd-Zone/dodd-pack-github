@@ -91,6 +91,7 @@ try {
   // --- PR URLs ---
   check("canonical PR URL drops /files, query and fragment", canonicalPrUrl("https://github.com/acme/depsight/pull/302/files?x=1#c") === "https://github.com/acme/depsight/pull/302" && canonicalPrUrl("[[a-mission]]") === null);
   const userinfoUrl = "https://me" + "@" + "github.com/a/b/pull/1";
+  check("canonical PR URL drops every page of a pull request", ["files", "changes", "commits", "checks", "commits/0123456789abcdef0123456789abcdef01234567", "changes/0123456789abcdef0123456789abcdef01234567", "files/01234567..89abcdef"].every((page) => canonicalPrUrl(`https://github.com/a/b/pull/1/${page}`) === "https://github.com/a/b/pull/1"));
   check("canonical PR URL refuses partial numbers, userinfo, hostile hosts and arbitrary suffixes", ["https://github.com/a/b/pull/12oops", "https://github.com/a/b/pull/0", userinfoUrl, "https://github.com.evil/a/b/pull/1", "https://github.com/a/b/pull/1/anything", "https://github.com:444/a/b/pull/1"].every((u) => canonicalPrUrl(u) === null));
   check("canonical PR URL normalizes owner and repo case", canonicalPrUrl("https://GITHUB.COM/Acme/Repo/pull/2/") === "https://github.com/acme/repo/pull/2");
   check("PRs of a task: pr first, then links, no duplicates", JSON.stringify(prUrlsOf({ pr: "https://github.com/a/b/pull/1", links: ["[[m]]", "https://github.com/a/b/pull/1/files", "https://github.com/a/c/pull/2", "https://jira.example/browse/X-1"] })) === JSON.stringify(["https://github.com/a/b/pull/1", "https://github.com/a/c/pull/2"]));

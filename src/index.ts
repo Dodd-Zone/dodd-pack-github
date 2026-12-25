@@ -4,6 +4,8 @@ import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 const GH_TIMEOUT_MS = 15_000;
 const GH_CACHE_MS = 60_000;
+/** Pages of 50 pull requests read per search. */
+const GH_MAX_PAGES = 10;
 /** A personal review request is an explicit request for the owner's decision (Dodd's Inbound contract). */
 const REVIEW_DECISION = { kind: "review-request", label: "Review requested" } as const;
 export interface GithubRow {
@@ -71,7 +73,7 @@ export function describeGithubFailure(messages: string[]): string {
   if (/gh auth login|GH_TOKEN|GITHUB_TOKEN|not logged in|bad credentials|HTTP 401/i.test(raw)) return "The GitHub CLI is not signed in. Run `gh auth login`.";
   if (/rate limit|abuse detection/i.test(raw)) return "GitHub is limiting searches right now. Try again in a few minutes.";
   // A 403 is not always a limit: an organization's SAML single sign-on, or a token without the scope, refuse too.
-  if (/\b403\b|forbidden/i.test(raw)) return "GitHub refused the request (403). Your account may need access to this organization.";
+  if (/\b403\b|forbidden|SAML/i.test(raw)) return "GitHub refused the request (403). Your account may need access to this organization.";
   if (/timed out/i.test(raw)) return "GitHub did not answer in time.";
   return "GitHub returned an error.";
 }
@@ -97,11 +99,12 @@ export function createGithubReader(options: GithubReaderOptions) {
         child.kill("SIGKILL");
         reject(new Error("gh timed out"));
       }, GH_TIMEOUT_MS);
-      child.stdout.on("data", (d) => {
-        stdout += d.toString("utf8");
+      // Decoded as a stream: a letter outside ASCII can lie across two chunks.
+      child.stdout.setEncoding("utf8").on("data", (d: string) => {
+        stdout += d;
       });
-      child.stderr.on("data", (d) => {
-        stderr += d.toString("utf8");
+      child.stderr.setEncoding("utf8").on("data", (d: string) => {
+        stderr += d;
       });
       child.on("error", (err) => {
         clearTimeout(timer);
@@ -109,7 +112,7 @@ export function createGithubReader(options: GithubReaderOptions) {
       });
       child.on("close", (code) => {
         clearTimeout(timer);
-        if (code !== 0) return reject(new Error(`gh exit ${code}: ${stderr.trim() || "no output"}`));
+        if (code !== 0) return reject(Object.assign(new Error(`gh exit ${code}: ${stderr.trim() || "no output"}`), { stdout }));
         try {
           resolve(JSON.parse(stdout || "[]"));
         } catch (err) {
@@ -124,16 +127,40 @@ export function createGithubReader(options: GithubReaderOptions) {
    *  review threads (resolved or not) and comment count. Minified: it is passed as
    *  one argument. */
   const GH_PR_QUERY =
-    "query($q:String!){search(query:$q,type:ISSUE,first:50){nodes{... on PullRequest{number title url state isDraft createdAt updatedAt reviewDecision repository{name nameWithOwner} comments{totalCount} reviewThreads(first:100){totalCount nodes{isResolved}} commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}";
+    "query($q:String!,$after:String){search(query:$q,type:ISSUE,first:50,after:$after){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{number title url state isDraft createdAt updatedAt reviewDecision repository{name nameWithOwner} comments{totalCount} reviewThreads(first:100){totalCount nodes{isResolved}} commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}";
 
   /** An owner (user or org) is a login: letters, digits, `-`, `_`, `.`. Anything else is not put in a query. */
   const GH_LOGIN = /^[A-Za-z0-9_.-]{1,100}$/;
 
-  function ghPullRequests(search: string, owner: string | null): Promise<unknown> {
+  interface SearchPage { nodes?: unknown[]; pageInfo?: { hasNextPage?: boolean; endCursor?: string } }
+  const pageOf = (res: unknown): SearchPage => (res as { data?: { search?: SearchPage } } | null)?.data?.search ?? {};
+
+  /** Every page of the search. When one fails, what was read goes with the error as `partial`. */
+  async function ghPullRequests(search: string, owner: string | null): Promise<unknown[]> {
     const scope = owner && GH_LOGIN.test(owner) ? ` user:${owner}` : "";
-    return runGh(["api", "graphql", "-f", `query=${GH_PR_QUERY}`, "-f", `q=is:pr is:open archived:false ${search}${scope}`]).then(
-      (res) => (res as { data?: { search?: { nodes?: unknown[] } } })?.data?.search?.nodes ?? [],
-    );
+    const args = ["api", "graphql", "-f", `query=${GH_PR_QUERY}`, "-f", `q=is:pr is:open archived:false ${search}${scope}`];
+    const found: unknown[] = [];
+    let after = "";
+    for (let n = 0; n < GH_MAX_PAGES; n++) {
+      let page: SearchPage;
+      let failure: Error | null = null;
+      try {
+        page = pageOf(await runGh(after ? [...args, "-f", `after=${after}`] : args));
+      } catch (err) {
+        // gh exits 1 for a partial answer too: one organization that wants a single sign-on must not hide the others.
+        failure = err as Error;
+        try {
+          page = pageOf(JSON.parse((err as { stdout?: string }).stdout || "null"));
+        } catch {
+          page = {};
+        }
+      }
+      found.push(...(page.nodes ?? []).filter(Boolean)); // null: a result this account may not see
+      if (failure) throw Object.assign(failure, { partial: found });
+      if (!page.pageInfo?.hasNextPage || !page.pageInfo.endCursor) return found;
+      after = page.pageInfo.endCursor;
+    }
+    throw Object.assign(new Error(`more than ${GH_MAX_PAGES * 50} results`), { partial: found });
   }
 
   async function fetchGithub(owner: string | null): Promise<{ rows: GithubRow[]; failures: string[]; failed: GithubSearch[] }> {
@@ -142,7 +169,7 @@ export function createGithubReader(options: GithubReaderOptions) {
 
     // Reviews are searched with user-review-requested:@me, because review-requested:@me
     // also matches every pull request a team of the user was asked about.
-    const issueQuery = ["search", "issues", "--assignee", "@me", "--state", "open", "--limit", "50", "--json", issueFields.join(",")];
+    const issueQuery = ["search", "issues", "--assignee", "@me", "--state", "open", "--limit", "500", "--json", issueFields.join(",")];
     if (owner) issueQuery.push("--owner", owner);
 
     // A failed search (most often GitHub's rate limit) is reported with the rows that did
@@ -154,7 +181,7 @@ export function createGithubReader(options: GithubReaderOptions) {
         log.warn("gh failed", { args: what, error: (err as Error).message });
         failures.push(`${what}: ${(err as Error).message}`);
         failed.push(kind);
-        return [];
+        return (err as { partial?: unknown[] }).partial ?? [];
       });
     const [reviewRequested, authored, issues] = await Promise.all([
       guard("reviews", "graphql review-requested", ghPullRequests("user-review-requested:@me", owner)),
@@ -269,7 +296,7 @@ export function createGithubReader(options: GithubReaderOptions) {
           // Still cached for GH_CACHE_MS: retrying on every page load while the
           // search API is rate-limiting would only extend the limit.
           const why = describeGithubFailure(failures);
-          data.error = failures.length >= 3
+          data.error = failures.length >= 3 && !rows.length
             ? `GitHub could not be read, so this list is empty. ${why}`
             : `${failures.length} of 3 GitHub searches failed, so this list is incomplete. ${why}`;
           data.detail = failures.join("\n");

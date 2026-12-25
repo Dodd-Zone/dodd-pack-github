@@ -102,7 +102,11 @@ const keyOf = (id, up) => `${id}@${up.repo}#${up.branch}`;
 
 function readJson(p, fallback) {
   if (!fs.existsSync(p)) return fallback;
-  return JSON.parse(fs.readFileSync(p, 'utf8'));
+  try {
+    return JSON.parse(fs.readFileSync(p, 'utf8'));
+  } catch (err) {
+    throw new Error(`${p} cannot be read (${err.message}). Move it aside to start again from the current commits`);
+  }
 }
 
 function writeJson(p, data) {
@@ -111,8 +115,10 @@ function writeJson(p, data) {
 }
 
 // Handwritten glob -> regex: `**/` = zero or more dirs, `**` = anything,
-// `*` = within one segment, `?` = one non-slash char. Everything else literal.
-export function globToRegex(glob) {
+// `*` = within one segment, `?` = one non-slash char. A folder (`docs/`) means
+// everything in it, and a leading `/` or `./` the top of the repo. Everything else literal.
+export function globToRegex(pattern) {
+  const glob = pattern.replace(/^\.?\//, '').replace(/\/$/, '/**') || '**';
   let re = '';
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
@@ -475,6 +481,8 @@ function cmdRun() {
     if (ok) for (const i of unnotified) state[i.key].pending.notifiedAt = nowIso();
   }
 
+  // An `ack` given while this run was asking GitHub stays.
+  for (const [key, st] of Object.entries(readJson(STATE_PATH, {}))) if (st.ackedAt && st.ackedAt !== state[key]?.ackedAt) state[key] = st;
   writeJson(STATE_PATH, state);
   const drift = buildDrift(items, state);
   writeJson(DRIFT_PATH, drift);

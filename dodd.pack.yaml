@@ -1,6 +1,6 @@
 schema: dodd.pack/1
 id: github
-version: 0.3.5
+version: 0.3.6
 label: GitHub
 description: GitHub review requests, authored pull requests and assigned issues in Dodd's Inbound and brief, a task PR-drift job and an upstream watch job. Reads GitHub through the gh CLI.
 packApi: 1

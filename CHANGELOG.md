@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.3.6 (2026-12-25)
+
+- **Fixed:** Two upstream-watch commands at the same moment no longer undo each other
+- **Fixed:** Review requests and pull request links no longer go missing without a word
+- **Removed:** The page Review queue is gone: review requests are in Inbound and Review, and nothing filled the page by itself.
+
+### Upgrade notes
+
+See `changelog/0.3.6.md` for the steps (Before, Automatic, After, Optional, Verify).
+
 ## 0.3.5 (2026-12-24)
 
 - **Changed:** Support Dodd 0.66.x — host.core is >=0.60.0 <0.67.0. The minimum core version is unchanged.

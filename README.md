@@ -83,8 +83,8 @@ dodd packs install github         # shows what it would install; changes nothing
 dodd packs install github --yes   # installs its newest release that fits the core
 ```
 
-Add the line it prints to `moduleRoots` in the workspace's `dodd.config.yaml`
-(`- ../packages/dodd-pack-github/modules`), then `dodd start` and open `/inbound?tab=github`.
+The command adds the pack to `moduleRoots` in the workspace's `dodd.config.yaml` (on Dodd before
+0.66.1, add the line it prints yourself). Run `dodd start` and open `/inbound?tab=github`.
 `dodd update` keeps the pack on its newest release that fits the core.
 
 <details>
@@ -92,8 +92,8 @@ Add the line it prints to `moduleRoots` in the workspace's `dodd.config.yaml`
 
 <br>
 
-Unpack the release archive into a persistent directory such as `<org>/packages/dodd-pack-github`,
-or clone `https://github.com/Dodd-Zone/dodd-pack-github.git` and check out a [release tag](https://github.com/Dodd-Zone/dodd-pack-github/tags) compatible with your core: the tag carries the built `dist/`. Keep `dist`, `modules` and `dodd.pack.yaml` together.
+Download the source archive of a [release tag](https://github.com/Dodd-Zone/dodd-pack-github/tags) compatible with your core and unpack it into a persistent directory such as `<org>/packages/dodd-pack-github`,
+or clone `https://github.com/Dodd-Zone/dodd-pack-github.git` and check out the tag. Both carry the built `dist/`. Keep `dist`, `modules` and `dodd.pack.yaml` together.
 To update an unpacked archive, stop the dashboard, empty the pack's directory and unpack the new release into the same place. Two copies of the pack in `moduleRoots` switch each other off.
 From the pack directory, run:
 
@@ -219,8 +219,9 @@ Questions and bugs go to [issues](https://github.com/Dodd-Zone/dodd-pack-github/
 ## Release rehearsal
 
 CI tests the oldest and the newest released core of `host.core`. A manual run can name
-another one (`core-ref`). A release tests v0.60.0, v0.61.0 and its exact reviewed
-candidate SHA, each on both systems and both Node versions. Only v0.60.0 builds the byte comparison baseline. One Linux
+another one (`core-ref`). A published GitHub Release would test v0.60.0, v0.61.0 and
+its exact reviewed candidate SHA, each on both systems and both Node versions. Until now the pack is
+released as a tag, and this workflow runs by hand as a rehearsal. Only v0.60.0 builds the byte comparison baseline. One Linux
 Node 24 job exports the SHA-256 of the sorted fresh bundle inventory through
 the [matrix output](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idoutputs).
 Every leg runs the existing pack contract against its own core. The supported

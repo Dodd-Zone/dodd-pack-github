@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/assets/banner-phone-dark.svg">
-  <img src="docs/assets/banner-dark.svg" width="100%" alt="Dōdd GitHub pack. See which pull requests and issues need your attention.">
+  <img src="docs/assets/banner-dark.svg" width="100%" alt="Dodd GitHub pack. See which pull requests and issues need your attention.">
 </picture>
 
 <p>
@@ -15,8 +15,8 @@
 
 </div>
 
-An optional pack for [Dōdd](https://github.com/Dodd-Zone/dodd). It adds GitHub review requests,
-your authored pull requests and assigned issues to Dōdd: Inbound > GitHub, Review and Dōdd's brief. Its optional PR drift job flags linked pull requests that have merged or closed. It reads
+An optional pack for [Dodd](https://github.com/Dodd-Zone/dodd). It adds GitHub review requests,
+your authored pull requests and assigned issues to Dodd: Inbound > GitHub, Review and Dodd's brief. Its optional PR drift job flags linked pull requests that have merged or closed. It reads
 GitHub through the `gh` CLI.
 
 **Contents:** [What you get](#what-you-get) · [Install](#install) · [How it plugs in](#how-it-plugs-in) ·
@@ -34,7 +34,7 @@ GitHub through the `gh` CLI.
 <td width="33%" valign="top">
 <img src="docs/assets/icons/eye.svg" width="40" alt=""><br>
 <b>Reviews as decisions</b><br>
-<sub>A review request addressed to you also shows in Review and in Dōdd's brief.</sub>
+<sub>A review request addressed to you also shows in Review and in Dodd's brief.</sub>
 </td>
 <td width="33%" valign="top">
 <img src="docs/assets/icons/pr.svg" width="40" alt=""><br>
@@ -159,17 +159,17 @@ the host and shown as a source error.
 
 **Row identity, decisions and the cache**
 
-- A row's key is `<owner>/<repo>#<number>`. Dōdd's Inbound identity and archive entries use it, so
+- A row's key is `<owner>/<repo>#<number>`. Dodd's Inbound identity and archive entries use it, so
   it does not change between releases. A pull request that is both awaiting your review and yours is
   one row, the review row.
-- A review request carries `decision: { kind: "review-request" }`, so a Dōdd with the Inbound
+- A review request carries `decision: { kind: "review-request" }`, so a Dodd with the Inbound
   contract shows it in Review as well as Inbound. Your own pull requests and assigned issues are
-  routine and appear in Inbound only. An older Dōdd ignores the field.
-- The pack owns `.dodd/cache/github-inbound.json` and writes only that file. Dōdd owns the archive
+  routine and appear in Inbound only. An older Dodd ignores the field.
+- The pack owns `.dodd/cache/github-inbound.json` and writes only that file. Dodd owns the archive
   (`.dodd/inbound/archive.json`); the pack never reads or writes it. A cache saved by an earlier
   release is read as it is and its review rows are treated as decision requests; the next refresh
   rewrites it.
-- Building and testing the pack needs a Dōdd core checkout that has `@dodd/core-lib/inbound-contract`.
+- Building and testing the pack needs a Dodd core checkout that has `@dodd/core-lib/inbound-contract`.
 
 </details>
 
@@ -180,7 +180,7 @@ the host and shown as a source error.
 
 <br>
 
-Use a compatible Dōdd core source checkout with its dependencies already installed. Build against
+Use a compatible Dodd core source checkout with its dependencies already installed. Build against
 the core revision the pack will support.
 
 ```sh
@@ -201,7 +201,7 @@ prove the build works. `node scripts/contract.selftest.mjs` (with `DODD_CORE_ROO
 the manifest through the core's pack host and runs both jobs against that core.
 
 The archive includes the compiled provider, installer, CLI commands and module manifests. The build
-bundles the internal Dōdd dependencies from the supplied checkout. The installed pack and its
+bundles the internal Dodd dependencies from the supplied checkout. The installed pack and its
 scheduler job do not need that checkout. The images in this README are built from
 [docs/assets/src](docs/assets/src/README.md).
 
@@ -246,5 +246,5 @@ MIT. See [LICENSE](LICENSE). Copyright (c) 2026 Dodd contributors.
 
 <div align="center">
 <br>
-<sub><a href="https://dodd.zone">dodd.zone</a> · A pack for the <a href="https://github.com/Dodd-Zone/dodd">Dōdd core</a> · MIT licensed</sub>
+<sub><a href="https://dodd.zone">dodd.zone</a> · A pack for the <a href="https://github.com/Dodd-Zone/dodd">Dodd core</a> · MIT licensed</sub>
 </div>

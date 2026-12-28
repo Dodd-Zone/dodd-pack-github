@@ -10,7 +10,7 @@
 //
 // Development trees ignore dist/ (it is in .gitignore), so the default mode only proves the
 // build works and produces what dodd.pack.yaml and the modules name. CI runs --release on every
-// pull request, branch and tag, against the release core (RELEASE_CORE in ci.yml): dist/ bundles
+// pull request and on main, against the release core (RELEASE_CORE in ci.yml): dist/ bundles
 // core code, so a build against another core tag is not byte-equal by design.
 
 import fs from "node:fs";

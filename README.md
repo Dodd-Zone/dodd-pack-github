@@ -195,7 +195,7 @@ pnpm pack
 dependency commits the rebuild (`git add -f dist`), so a release tag installs without a build.
 `node scripts/check-dist.mjs --core "<core-checkout>" --release` must pass: the committed `dist/` has
 exactly the built files and is byte-equal to a fresh build against the release core (`RELEASE_CORE`
-in `ci.yml`, v0.60.0). CI runs it on every pull request, branch and tag against that core. Against
+in `ci.yml`, v0.60.0). CI runs it on every pull request against that core. Against
 other core tags the bundles differ by design, so those runs, and a run without `--release`, only
 prove the build works. `node scripts/contract.selftest.mjs` (with `DODD_CORE_ROOT` and a built `dist/`) runs
 the manifest through the core's pack host and runs both jobs against that core.

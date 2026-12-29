@@ -10,6 +10,7 @@ async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-github-reader-"));
   const spawn = childProcess.spawn;
   let calls = 0;
+  let failing = false;
   const stub = mock.method(childProcess, "spawn", (command: string, args: string[]) => {
     assert.equal(command, "gh");
     calls++;
@@ -51,6 +52,10 @@ async function main() {
       const found = Array.from({ length: size }, (_, n) => ({ ...node, number: page * 50 + n + 1 }));
       const pageInfo = { hasNextPage: owner === "endless" || !page, endCursor: String(page + 1) };
       return spawn(process.execPath, ["-e", "process.stdout.write(process.argv[1])", JSON.stringify({ data: { search: { pageInfo, nodes: found } } })]);
+    }
+    // "nolist": answers without their lists. "silent": no answer at all, and still no error from gh.
+    if ((owner === "nolist" || owner === "silent") && failing) {
+      return spawn(process.execPath, ["-e", "process.stdout.write(process.argv[1])", owner === "silent" ? "" : args[0] === "api" ? '{"data":{"search":null}}' : "{}"]);
     }
     // "split": the two bytes of one letter come in two chunks.
     if (owner === "split" && query.includes("user-review-requested:")) {
@@ -115,6 +120,18 @@ async function main() {
     assert.equal(ssoPages.rows.length, 3, "requests on the pages after a refusal are shown");
     assert.deepEqual(ssoPages.failed, ["reviews"], "and the list still says that some are missing");
     assert.equal((await reader.read("split")).rows[0].title, "Prüfung", "a letter split across two chunks stays whole");
+    for (const owner of ["nolist", "silent"]) {
+      failing = false;
+      const file = path.join(dir, `${owner}.json`);
+      const good = await createGithubReader({ cacheFile: file }).refresh(owner);
+      assert.deepEqual([good.rows.length, good.error], [1, undefined]);
+      const before = fs.readFileSync(file, "utf8");
+      failing = true;
+      const without = await createGithubReader({ cacheFile: file }).refresh(owner);
+      assert.deepEqual([...without.failed ?? []].sort(), ["issues", "mine", "reviews"], `${owner}: an answer without its list is no empty list`);
+      assert.match(without.error ?? "", /could not be read/);
+      assert.equal(fs.readFileSync(file, "utf8"), before, `${owner}: and the saved list stays`);
+    }
     // The Inbound contract: a review request is a decision request with one identity per row key.
     const { inboundDecision, inboundItemId } = await import("@dodd/core-lib/inbound-contract");
     const review = alpha.rows[0];

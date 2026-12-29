@@ -9,7 +9,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { ghEnvFor } from "@dodd/core-lib/gh-accounts";
 import { stateDirOf } from "@dodd/core-lib/legacy-names";
 import { openTaskStore } from "@dodd/tasks";
@@ -40,7 +40,8 @@ const lookup: PrLookup = (url) => {
   const args = ["pr", "view", m[3], "--repo", `${m[1]}/${m[2]}`, "--json", "state,mergedAt,closedAt"];
   const ghEnv = ghEnvFor(args, env);
   const fake = ghEnv.DODD_GH_BIN;
-  const options = { encoding: "utf8" as const, env: ghEnv, windowsHide: true, timeout: Math.min(lookupTimeout, remaining), maxBuffer: 64 * 1024 };
+  // Windows looks for `gh` in the current folder first, so it starts in Node's own one there.
+  const options = { cwd: process.platform === "win32" ? dirname(process.execPath) : undefined, encoding: "utf8" as const, env: ghEnv, windowsHide: true, timeout: Math.min(lookupTimeout, remaining), maxBuffer: 64 * 1024 };
   const r = fake
     ? spawnSync(process.execPath, [fake, ...args], options)
     : spawnSync("gh", args, options);

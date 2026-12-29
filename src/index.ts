@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import { spawn } from "node:child_process";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
@@ -82,6 +83,9 @@ export function describeGithubFailure(messages: string[]): string {
   return "GitHub returned an error.";
 }
 
+/** Windows looks for a program in the current folder first, so `gh` starts in Node's own one there. */
+const CALM_DIR = process.platform === "win32" ? path.dirname(process.execPath) : undefined;
+
 /** Independent reader instance for one workspace cache. */
 export function createGithubReader(options: GithubReaderOptions) {
   const log = { warn: options.warn ?? (() => {}) };
@@ -93,10 +97,10 @@ export function createGithubReader(options: GithubReaderOptions) {
 
   // ============ Source: GitHub via gh CLI ============
 
-  /** Never through a shell: the queries have spaces and braces that cmd.exe would split. */
+  /** Never through a shell: the queries have spaces and braces that cmd.exe would split. See CALM_DIR. */
   function runGh(args: string[]): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      const child = spawn("gh", args, { windowsHide: true, env: withoutMcpBridgeCredentials(process.env) });
+      const child = spawn("gh", args, { cwd: CALM_DIR, windowsHide: true, env: withoutMcpBridgeCredentials(process.env) });
       let stdout = "";
       let stderr = "";
       const timer = setTimeout(() => {
@@ -118,7 +122,7 @@ export function createGithubReader(options: GithubReaderOptions) {
         clearTimeout(timer);
         if (code !== 0) return reject(Object.assign(new Error(`gh exit ${code}: ${stderr.trim() || "no output"}`), { stdout }));
         try {
-          resolve(JSON.parse(stdout || "[]"));
+          resolve(JSON.parse(stdout)); // no answer at all is not an empty list
         } catch (err) {
           reject(new Error("gh produced invalid JSON: " + (err as Error).message));
         }
@@ -137,6 +141,11 @@ export function createGithubReader(options: GithubReaderOptions) {
   const GH_LOGIN = /^[A-Za-z0-9_.-]{1,100}$/;
 
   interface SearchPage { nodes?: unknown[]; pageInfo?: { hasNextPage?: boolean; endCursor?: string } }
+  /** An answer that has no list: nothing was read, which is not the same as nothing being there. */
+  const withList = (list: unknown): unknown[] => {
+    if (!Array.isArray(list)) throw new Error("GitHub answered without a list");
+    return list;
+  };
   const pageOf = (res: unknown): SearchPage => (res as { data?: { search?: SearchPage } } | null)?.data?.search ?? {};
 
   /** Every page of the search. When one fails, what was read goes with the error as `partial`. */
@@ -150,6 +159,7 @@ export function createGithubReader(options: GithubReaderOptions) {
       let page: SearchPage;
       try {
         page = pageOf(await runGh(after ? [...args, "-f", `after=${after}`] : args));
+        withList(page.nodes);
       } catch (err) {
         // gh exits 1 for a partial answer too: one organization that wants a single sign-on must not hide the others,
         // nor the pages after this one. A page without any answer has no next page, so it ends the search.
@@ -194,8 +204,8 @@ export function createGithubReader(options: GithubReaderOptions) {
       guard("reviews", "graphql review-requested", ghPullRequests("user-review-requested:@me", owner)),
       guard("mine", "graphql author", ghPullRequests("author:@me", owner)),
       guard("issues", "search issues", runGh(issueQuery).then((found) => {
-        if (asArray(found).length <= GH_MAX_ROWS) return found;
-        throw Object.assign(new Error(`more than ${GH_MAX_ROWS} results`), { partial: asArray(found).slice(0, GH_MAX_ROWS) });
+        if (withList(found).length <= GH_MAX_ROWS) return found;
+        throw Object.assign(new Error(`more than ${GH_MAX_ROWS} results`), { partial: withList(found).slice(0, GH_MAX_ROWS) });
       })),
     ]);
 

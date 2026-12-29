@@ -38,7 +38,7 @@ timeoutMin: 5
 # Off by default: it needs a watchlist first. Run now works while it is off; the switch in
 # System > Jobs starts the hourly runs.
 enabled: false
-ingestsExternalContent: false
+ingestsExternalContent: true # names of files and commits from other repositories
 managedBy: jobs
 output: content/ops-runs/upstream-watch/YYYY-MM/YYYY-MM-DD-upstream-watch.md
 outputs:

@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { ghEnvFor } from "@dodd/core-lib/gh-accounts";
+import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { stateDirOf } from "@dodd/core-lib/legacy-names";
 import { openTaskStore } from "@dodd/tasks";
 import { checkPrDrift, PR_DRIFT_JOB, type PrLookup } from "./pr-drift.ts";
@@ -31,6 +32,17 @@ const requestedTimeout = Number(env.DODD_PR_DRIFT_LOOKUP_TIMEOUT_MS);
 const lookupTimeout = Number.isFinite(requestedTimeout) && requestedTimeout >= 1
   ? Math.min(10_000, Math.floor(requestedTimeout)) : 10_000;
 
+// Windows looks for `gh` in the current folder first, so it starts in Node's own one there.
+const calmDir = process.platform === "win32" ? dirname(process.execPath) : undefined;
+/** The core's own lookup starts `gh` in the current folder. As there, no token from outside takes part. */
+const tokenOf = (account: string): string => {
+  const { GH_TOKEN: _, GITHUB_TOKEN: __, ...own } = withoutMcpBridgeCredentials(env);
+  const fake = own.DODD_GH_BIN;
+  const args = ["auth", "token", "--user", account];
+  const r = spawnSync(fake ? process.execPath : "gh", fake ? [fake, ...args] : args, { cwd: calmDir, env: own, encoding: "utf8", windowsHide: true });
+  return r.status === 0 ? String(r.stdout).trim() : "";
+};
+
 const lookup: PrLookup = (url) => {
   const remaining = deadline - Date.now();
   if (remaining <= 0) return { ok: false, error: "PR lookup budget exhausted; retry on the next run" };
@@ -38,10 +50,9 @@ const lookup: PrLookup = (url) => {
   if (!m) return { ok: false, error: "not a GitHub pull request URL" };
   // --repo lets DODD_GH_ACCOUNTS pick the account for the owner.
   const args = ["pr", "view", m[3], "--repo", `${m[1]}/${m[2]}`, "--json", "state,mergedAt,closedAt"];
-  const ghEnv = ghEnvFor(args, env);
+  const ghEnv = ghEnvFor(args, env, tokenOf);
   const fake = ghEnv.DODD_GH_BIN;
-  // Windows looks for `gh` in the current folder first, so it starts in Node's own one there.
-  const options = { cwd: process.platform === "win32" ? dirname(process.execPath) : undefined, encoding: "utf8" as const, env: ghEnv, windowsHide: true, timeout: Math.min(lookupTimeout, remaining), maxBuffer: 64 * 1024 };
+  const options = { cwd: calmDir, encoding: "utf8" as const, env: ghEnv, windowsHide: true, timeout: Math.min(lookupTimeout, remaining), maxBuffer: 64 * 1024 };
   const r = fake
     ? spawnSync(process.execPath, [fake, ...args], options)
     : spawnSync("gh", args, options);

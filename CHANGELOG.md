@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.3.7 (2027-01-04)
+
+- **Changed:** Works with Dodd core 0.67.
+- **Fixed:** The README says where to download the pack and what the install command does.
+- **Security:** Names of files and commits from other repositories reach agents only as quoted data, `gh` in the current folder is never started, and an answer from GitHub without its list is an error, no longer an empty list.
+
+### Upgrade notes
+
+None.
+
 ## 0.3.6 (2026-12-25)
 
 - **Fixed:** Two upstream-watch commands at the same moment no longer undo each other
